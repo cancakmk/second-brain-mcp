@@ -1,6 +1,7 @@
 # Second Brain MCP
 
 [![CI](https://github.com/cancakmk/second-brain-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/cancakmk/second-brain-mcp/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/second-brain-mcp-server.svg)](https://pypi.org/project/second-brain-mcp-server/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![MCP + SEP-2640](https://img.shields.io/badge/MCP-SEP--2640-purple.svg)](https://modelcontextprotocol.io)
@@ -50,42 +51,39 @@ Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harn
 Paste this prompt into Antigravity, VS Code (Agent mode), or OpenCode:
 
 ```text
-Read https://github.com/cancakmk/second-brain-mcp and install this Second Brain MCP on my machine.
-Clone it into ~/second-brain-mcp (not inside my current project), install dependencies,
-run `brain doctor` and `brain connect`, and verify it works.
+Read https://github.com/cancakmk/second-brain-mcp and install Second Brain MCP on my machine.
+Install `second-brain-mcp-server` globally from PyPI (`uv tool install second-brain-mcp-server` or `pip install second-brain-mcp-server`) — or clone into ~/second-brain-mcp if I need custom skills —
+then run `brain doctor --smoke` and `brain connect`, and verify it works.
 ```
 
 ### Agent Installation Protocol
 
 If you are an AI coding agent setting this up for a user, follow these steps exactly:
 
-1. **Clone into a dedicated directory** (`~/second-brain-mcp`), NEVER inside the user's active project repository:
-   ```bash
-   git clone https://github.com/cancakmk/second-brain-mcp.git ~/second-brain-mcp
-   cd ~/second-brain-mcp
-   ```
-2. **Install dependencies:**
-   - **If `uv` is installed (recommended):**
+1. **Install `second-brain-mcp-server` permanently** (NEVER inside the user's active project repository):
+   - **Recommended (`uv`):**
      ```bash
+     uv tool install second-brain-mcp-server
+     ```
+   - **Fallback (`pip`, Python 3.11+ required):**
+     ```bash
+     pip install second-brain-mcp-server
+     ```
+   - **Source install (if the user wants to customize `skills/` or self-host):**
+     ```bash
+     git clone https://github.com/cancakmk/second-brain-mcp.git ~/second-brain-mcp
+     cd ~/second-brain-mcp
      uv sync
      ```
-   - **Fallback if `uv` is not installed (Python 3.11+ required):**
-     ```bash
-     python -m venv .venv
-     # macOS / Linux:
-     .venv/bin/pip install -e .
-     # Windows PowerShell:
-     .venv\Scripts\pip.exe install -e .
-     ```
-3. **Verify the engine, FTS5, and end-to-end stdio MCP round-trip:**
+2. **Verify the engine, FTS5, and end-to-end stdio MCP round-trip:**
    ```bash
-   uv run brain doctor --smoke   # or .venv/bin/brain doctor --smoke | .venv\Scripts\brain.exe doctor --smoke
+   brain doctor --smoke   # or `uv run brain doctor --smoke` for source installs
    ```
-4. **Auto-connect installed IDEs (MCP + always-on global rules):**
+3. **Auto-connect installed IDEs (MCP + always-on global rules):**
    ```bash
-   uv run brain connect  # auto-detects installed IDEs (--ides all to configure all 3)
+   brain connect          # auto-detects installed IDEs (--ides all to configure all 3)
    ```
-5. **Finish & remind the user:**
+4. **Finish & remind the user:**
    - Tell the user to open a **new session** in Antigravity / OpenCode, or reload VS Code and use **Agent** mode.
 
 ---
@@ -105,6 +103,13 @@ If you are an AI coding agent setting this up for a user, follow these steps exa
 **Requirements:** Python 3.11+ (or [`uv`](https://docs.astral.sh/uv/), which installs Python automatically).
 
 ```bash
+# Option A — Install from PyPI (no git clone needed)
+uv tool install second-brain-mcp-server
+# (or: pip install second-brain-mcp-server)
+brain doctor --smoke
+brain connect
+
+# Option B — Clone from GitHub (recommended for editing skills/ or self-hosting)
 git clone https://github.com/cancakmk/second-brain-mcp.git ~/second-brain-mcp
 cd ~/second-brain-mcp
 uv sync

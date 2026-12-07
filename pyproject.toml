@@ -1,6 +1,6 @@
 [project]
-name = "second-brain"
-version = "0.1.0"
+name = "second-brain-mcp-server"
+version = "0.1.1"
 description = "Cross-IDE, Markdown-first, SQLite FTS5 MCP Second Brain server"
 readme = "README.md"
 license = { text = "MIT" }
@@ -34,6 +34,7 @@ dev = [
 
 [project.scripts]
 brain = "second_brain.cli:main"
+second-brain-mcp-server = "second_brain.cli:main"
 
 [build-system]
 requires = ["hatchling"]
