@@ -19,62 +19,11 @@ Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harn
 
 ### 1. SEP-2640 Native IDEs
 
-```mermaid
-flowchart LR
-    subgraph SEP["SEP-2640 Native IDEs"]
-        VS["VS Code (1.147+)"]
-        CL["Claude / Claude Code"]
-    end
-
-    subgraph MCP["Second Brain MCP (Local stdio)"]
-        TOOLS["8 MCP Tools — recall · remember · update · supersede"]
-        SEC["Security Guards — Secret filter · Private isolation"]
-        SKILLS["SEP-2640 (skills/list) + MCP Resources & Prompts"]
-    end
-
-    subgraph DATA["Your Local Data"]
-        MD["vault/*.md — Plain Markdown (Obsidian)"]
-        DB["data/brain.db — SQLite FTS5 + 1-hop Graph (~1 ms)"]
-        GIT["Private Git Backup — Optional: brain backup"]
-    end
-
-    SEP <-->|"MCP Tools"| TOOLS
-    SEP <-.->|"skills/list & resources/read"| SKILLS
-    TOOLS --> SEC
-    SEC <-->|"Source of truth"| MD
-    MD -->|"Auto-sync index"| DB
-    MD -.->|"Optional backup"| GIT
-```
+![Second Brain MCP — SEP-2640 Native IDEs](docs/assets/architecture-sep2640.jpg)
 
 ### 2. Standard MCP IDEs
 
-```mermaid
-flowchart LR
-    subgraph STD["Standard MCP IDEs"]
-        AG["Antigravity"]
-        OC["OpenCode"]
-        OT["Cursor / Windsurf / JetBrains"]
-    end
-
-    subgraph MCP["Second Brain MCP (Local stdio)"]
-        TOOLS["8 MCP Tools — recall · remember · update · supersede"]
-        RULES["brain connect — Always-On Rules (GEMINI.md / AGENTS.md)"]
-        SEC["Security Guards — Secret filter · Private isolation"]
-    end
-
-    subgraph DATA["Your Local Data"]
-        MD["vault/*.md — Plain Markdown (Obsidian)"]
-        DB["data/brain.db — SQLite FTS5 + 1-hop Graph (~1 ms)"]
-        GIT["Private Git Backup — Optional: brain backup"]
-    end
-
-    STD <-->|"Standard MCP Tools"| TOOLS
-    STD <-.->|"Always-on guidance"| RULES
-    TOOLS --> SEC
-    SEC <-->|"Source of truth"| MD
-    MD -->|"Auto-sync index"| DB
-    MD -.->|"Optional backup"| GIT
-```
+![Second Brain MCP — Standard MCP IDEs](docs/assets/architecture-standard.jpg)
 
 ---
 
