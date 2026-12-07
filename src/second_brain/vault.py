@@ -210,10 +210,10 @@ class MarkdownVault:
         )
 
     def scan_all(self) -> list[MemoryRecord]:
-        """Load all Markdown files from the vault."""
+        """Load all Markdown files from the vault (skipping hidden files/folders like .archive)."""
         records: list[MemoryRecord] = []
         for md_path in sorted(self.vault_dir.rglob("*.md")):
-            if md_path.name.startswith("."):
+            if any(part.startswith(".") for part in md_path.relative_to(self.vault_dir).parts):
                 continue
             try:
                 records.append(self.read_file(md_path))

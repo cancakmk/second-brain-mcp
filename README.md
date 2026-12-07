@@ -1,8 +1,91 @@
 # Second Brain MCP
 
-A **cross-IDE, Markdown-first, zero-API-key** persistent memory server for AI coding agents — built on the **Model Context Protocol (MCP)** and **SQLite FTS5**.
+[![CI](https://github.com/cancakmk/second-brain-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/cancakmk/second-brain-mcp/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![MCP + SEP-2640](https://img.shields.io/badge/MCP-SEP--2640-purple.svg)](https://modelcontextprotocol.io)
+[![Turkish Optimized](https://img.shields.io/badge/search-Turkish%20%2B%20English-orange.svg)](#why-second-brain-mcp)
+
+A **cross-IDE, Markdown-first, zero-API-key** persistent memory server for AI coding agents — built on the **Model Context Protocol (MCP)** and **SQLite FTS5**, with **first-class Turkish + English search optimization**.
 
 Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harness)**, **OpenCode**, and any MCP-compatible client on **Windows, macOS, and Linux**.
+
+> [!NOTE]
+> **Current Scope & Language Support:** At this stage, Second Brain MCP is designed primarily for **local personal computer use (`stdio` mode)** with zero open network ports. Its retrieval engine is **specifically optimized for Turkish** (proper `İ/ı/ş/ğ/ç/ö/ü` ASCII folding without Python's `İ` combining-dot bug, prefix matching, and bilingual Turkish↔English keyword recall) while working seamlessly for English and other Latin-script workflows. Remote HTTP mode is optional and intended only for private VPNs or TLS-protected proxies (see [Security](#security)).
+
+---
+
+## Architecture
+
+### 1. SEP-2640 Native IDEs
+
+```mermaid
+flowchart LR
+    subgraph SEP["SEP-2640 Native IDEs"]
+        VS["VS Code (1.147+)"]
+        CL["Claude / Claude Code"]
+    end
+
+    subgraph MCP["Second Brain MCP (Local stdio)"]
+        TOOLS["8 MCP Tools — recall · remember · update · supersede"]
+        SEC["Security Guards — Secret filter · Private isolation"]
+        SKILLS["SEP-2640 (skills/list) + MCP Resources & Prompts"]
+    end
+
+    subgraph DATA["Your Local Data"]
+        MD["vault/*.md — Plain Markdown (Obsidian)"]
+        DB["data/brain.db — SQLite FTS5 + 1-hop Graph (~1 ms)"]
+        GIT["Private Git Backup — Optional: brain backup"]
+    end
+
+    SEP <-->|"MCP Tools"| TOOLS
+    SEP <-.->|"skills/list & resources/read"| SKILLS
+    TOOLS --> SEC
+    SEC <-->|"Source of truth"| MD
+    MD -->|"Auto-sync index"| DB
+    MD -.->|"Optional backup"| GIT
+```
+
+### 2. Standard MCP IDEs
+
+```mermaid
+flowchart LR
+    subgraph STD["Standard MCP IDEs"]
+        AG["Antigravity"]
+        OC["OpenCode"]
+        OT["Cursor / Windsurf / JetBrains"]
+    end
+
+    subgraph MCP["Second Brain MCP (Local stdio)"]
+        TOOLS["8 MCP Tools — recall · remember · update · supersede"]
+        RULES["brain connect — Always-On Rules (GEMINI.md / AGENTS.md)"]
+        SEC["Security Guards — Secret filter · Private isolation"]
+    end
+
+    subgraph DATA["Your Local Data"]
+        MD["vault/*.md — Plain Markdown (Obsidian)"]
+        DB["data/brain.db — SQLite FTS5 + 1-hop Graph (~1 ms)"]
+        GIT["Private Git Backup — Optional: brain backup"]
+    end
+
+    STD <-->|"Standard MCP Tools"| TOOLS
+    STD <-.->|"Always-on guidance"| RULES
+    TOOLS --> SEC
+    SEC <-->|"Source of truth"| MD
+    MD -->|"Auto-sync index"| DB
+    MD -.->|"Optional backup"| GIT
+```
+
+---
+
+## Cross-IDE Demo
+
+1. **In Antigravity:** *"Save my preference: always keep code explanations short and in Turkish."*  
+   → Calls `remember(memory_type="preference", keywords=["kod aciklamalari", "turkce", "concise", "code explanation", ...])` and writes `vault/preferences/pref-....md`.
+2. **Later, in VS Code or OpenCode (without mentioning MCP):** *"How do I like code explanations?"* / *"Kod açıklamalarını nasıl isterim?"*  
+   → Automatically calls `recall(...)` → `read_memory(...)` (~1 ms) and answers from your saved preference.
+3. **When a decision changes:** *"We switched from SQLite queue to Redis Streams."*  
+   → Calls `supersede_memory(old_id, ...)` so future sessions recall Redis Streams while preserving the decision history.
 
 ---
 
@@ -121,6 +204,7 @@ Run any command with `uv run brain <command>` (or `.venv/bin/brain` / `.venv\Scr
 | `brain reindex` | — | Rebuild/sync the SQLite FTS5 index from `vault/` Markdown files |
 | `brain search <query>` | `--project`, `--limit` | Test a `recall` query directly from the terminal |
 | `brain backup` | `--init [REMOTE_URL]`, `--no-push` | Commit and push `vault/` Markdown notes to your private Git repo |
+| `brain prune` | `--older-than N`, `--apply` | Move old `archived`/`superseded` notes to `vault/.archive/` (dry-run by default) |
 | `brain token` | — | Generate a secure random Bearer token for remote HTTP mode |
 
 ---
@@ -144,6 +228,9 @@ You can schedule `brain backup` to run automatically via **Windows Task Schedule
 ---
 
 ## Optional: Remote Server (Raspberry Pi / Docker + Tailscale)
+
+> [!WARNING]
+> Do **not** expose port `8765` directly to the public internet over plain HTTP (`http://<public-ip>:8765`). The built-in server does not terminate TLS or enforce rate limiting. Always run remote mode inside **Tailscale / WireGuard** (zero open ports) or behind a **TLS + rate-limiting reverse proxy** (Caddy, Nginx, Cloudflare Tunnel).
 
 To share one central brain across multiple machines:
 
@@ -169,6 +256,7 @@ To share one central brain across multiple machines:
 - **Private Memory Isolation:** Notes marked `visibility: private` are excluded from `recall`, `list_memories`, `get_project_context`, `read_memory`, `update_memory`, `supersede_memory`, and `forget_memory`.
 - **Input Bounds:** Enforced caps on title (500 chars), summary (1,000 chars), and note body (100 KB).
 - **Fail-Closed Remote HTTP & DNS Rebinding Protection:** Binding HTTP to a non-loopback host refuses to start without `BRAIN_AUTH_TOKEN` (validated via `hmac.compare_digest`); loopback HTTP enforces DNS rebinding protection.
+- **Network Deployment Guidance:** Built-in HTTP uses plain HTTP without built-in TLS or rate limiting. For local machines, use the default `stdio` transport (no network listener). For remote servers, always place the server behind **Tailscale / WireGuard** or an **HTTPS + rate-limiting reverse proxy** (Caddy, Nginx, Cloudflare Tunnel) — never expose raw `http://<ip>:8765` to the public internet.
 
 ---
 

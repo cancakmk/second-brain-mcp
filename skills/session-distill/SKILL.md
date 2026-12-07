@@ -21,3 +21,6 @@ When concluding a meaningful coding or debugging session:
    - One topic per note, clear `summary` (1-2 sentences), structured `content`, `tags`, 5-8 TR+EN `keywords`, and `links` to related memory IDs if known.
 4. **Skip noise**:
    - Do not save routine file edits, temporary typos, or raw chat transcripts.
+5. **Pattern → Skill Promotion (User-Approved Only)**:
+   - If 3 or more recurring `pattern` memories accumulate around the same workflow (e.g., deployment checklist, review standards, migration steps), suggest consolidating them into a reusable `skills/<topic>/SKILL.md` playbook.
+   - Wait for explicit user approval before creating a new skill file. Never auto-promote `bugfix`, `decision`, or `note` entries into skills (keep those in `vault/` so the skill list stays lean).

@@ -233,3 +233,134 @@ def test_health_and_bearer_auth_and_mcp_roundtrip(tmp_path: Path):
         read_data = json.loads(_parse_mcp_response(read_resp)["result"]["content"][0]["text"])
         assert read_data["found"] is True
         assert "max_connections to 20" in read_data["memory"]["body"]
+
+        # Live skills/ reload: add a new skill after startup and verify skills/list + skills/get + resources/read
+        new_skill_dir = settings.skills_dir / "deploy-check"
+        new_skill_dir.mkdir(parents=True)
+        (new_skill_dir / "SKILL.md").write_text(
+            "---\nname: deploy-check\ndescription: Pre-deploy checklist\n---\n\n# Deploy\nRun tests first.\n",
+            encoding="utf-8",
+        )
+        live_list = client.post(
+            "/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 40, "method": "skills/list", "params": {}},
+        )
+        assert live_list.status_code == 200
+        live_uris = {s["uri"] for s in _parse_mcp_response(live_list)["result"]["skills"]}
+        assert "skill://second-brain/deploy-check/SKILL.md" in live_uris
+
+        live_read = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 41,
+                "method": "resources/read",
+                "params": {"uri": "skill://second-brain/deploy-check/SKILL.md"},
+            },
+        )
+        assert live_read.status_code == 200
+        assert "Run tests first." in _parse_mcp_response(live_read)["result"]["contents"][0]["text"]
+
+        # read_memory max_chars + offset lossless pagination
+        long_text = ("Line of detail. " * 40).strip()
+        long_rem = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 42,
+                "method": "tools/call",
+                "params": {
+                    "name": "remember",
+                    "arguments": {
+                        "title": "Long migration guide",
+                        "content": long_text,
+                        "project": "bigproj",
+                    },
+                },
+            },
+        )
+        long_id = json.loads(_parse_mcp_response(long_rem)["result"]["content"][0]["text"])["id"]
+        part1 = json.loads(
+            _parse_mcp_response(
+                client.post(
+                    "/mcp",
+                    headers=headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 43,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "read_memory",
+                            "arguments": {"memory_id": long_id, "max_chars": 250, "offset": 0},
+                        },
+                    },
+                )
+            )["result"]["content"][0]["text"]
+        )["memory"]
+        assert part1["truncated"] is True
+        assert part1["next_offset"] == 250
+
+        part2 = json.loads(
+            _parse_mcp_response(
+                client.post(
+                    "/mcp",
+                    headers=headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 44,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "read_memory",
+                            "arguments": {"memory_id": long_id, "max_chars": 1000, "offset": 250},
+                        },
+                    },
+                )
+            )["result"]["content"][0]["text"]
+        )["memory"]
+        assert "truncated" not in part2
+        assert part1["body"] + part2["body"] == long_text
+
+        # get_project_context budget_chars cap
+        for i in range(5):
+            client.post(
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 50 + i,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "remember",
+                        "arguments": {
+                            "title": f"Bigproj decision {i}",
+                            "summary": "S" * 180,
+                            "content": f"Details for decision {i}.",
+                            "memory_type": "decision",
+                            "project": "bigproj",
+                        },
+                    },
+                },
+            )
+        ctx_res = json.loads(
+            _parse_mcp_response(
+                client.post(
+                    "/mcp",
+                    headers=headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 60,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "get_project_context",
+                            "arguments": {"project": "bigproj", "budget_chars": 600},
+                        },
+                    },
+                )
+            )["result"]["content"][0]["text"]
+        )
+        assert ctx_res["count"] >= 1
+        assert ctx_res["omitted"] >= 1
+        assert "tags" not in ctx_res["memories"][0]

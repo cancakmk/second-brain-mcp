@@ -202,6 +202,64 @@ def test_input_size_limits_enforced(tmp_path: Path):
         )
         assert big_body["saved"] is False
 
+        # Combined append size cap in update_memory
+        base = _call_tool(
+            client,
+            headers,
+            12,
+            "remember",
+            {"title": "Large base note", "content": "a" * (MAX_CONTENT_BYTES - 100)},
+        )
+        assert base["saved"] is True
+        over = _call_tool(
+            client,
+            headers,
+            13,
+            "update_memory",
+            {"memory_id": base["id"], "append_content": "b" * 200},
+        )
+        assert over["updated"] is False
+
+
+def test_duplicate_remember_is_blocked_unless_allowed(tmp_path: Path):
+    settings = _make_settings(tmp_path)
+    app, _, _ = create_asgi_app(settings)
+
+    with TestClient(app) as client:
+        headers = _init_session(client)
+        first = _call_tool(
+            client,
+            headers,
+            10,
+            "remember",
+            {"title": "Redis cache rule", "content": "Use TTL 300s.", "project": "api"},
+        )
+        assert first["saved"] is True
+
+        dup = _call_tool(
+            client,
+            headers,
+            11,
+            "remember",
+            {"title": "redis cache rule", "content": "Another note.", "project": "api"},
+        )
+        assert dup["saved"] is False
+        assert dup["duplicate_of"] == first["id"]
+
+        forced = _call_tool(
+            client,
+            headers,
+            12,
+            "remember",
+            {
+                "title": "redis cache rule",
+                "content": "Intentional separate note.",
+                "project": "api",
+                "allow_duplicate": True,
+            },
+        )
+        assert forced["saved"] is True
+
 
 def test_loopback_dns_rebinding_protection_rejects_foreign_host(tmp_path: Path):
     settings = _make_settings(tmp_path, host="127.0.0.1")

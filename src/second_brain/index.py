@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .models import (
@@ -643,3 +644,126 @@ class MemoryIndex:
             total = self._conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
             active = self._conn.execute("SELECT COUNT(*) FROM memories WHERE status = 'active'").fetchone()[0]
         return {"total": int(total), "active": int(active)}
+
+    def find_duplicate(
+        self,
+        title: str,
+        project: str | None = None,
+        memory_type: str | None = None,
+    ) -> MemorySummary | None:
+        """Return an existing active memory if an exact normalized title match exists in the same scope."""
+        self.maybe_sync_vault()
+        norm_target = normalize_tr(title)
+        if not norm_target:
+            return None
+
+        clauses = ["status = 'active'", "visibility != 'private'"]
+        params: list[object] = []
+        if project is None:
+            clauses.append("project IS NULL")
+        else:
+            clauses.append("project = ?")
+            params.append(project)
+        if memory_type:
+            clauses.append("memory_type = ?")
+            params.append(memory_type)
+
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT id, title, memory_type, project, status, summary, tags_json, updated_at
+                FROM memories
+                WHERE {' AND '.join(clauses)}
+                """,
+                params,
+            ).fetchall()
+
+        for row in rows:
+            if normalize_tr(row["title"]) == norm_target:
+                return MemorySummary(
+                    id=row["id"],
+                    title=row["title"],
+                    memory_type=row["memory_type"],
+                    project=row["project"],
+                    status=row["status"],
+                    summary=row["summary"],
+                    tags=json.loads(row["tags_json"]),
+                    updated_at=row["updated_at"],
+                )
+        return None
+
+    def hygiene_report(self) -> dict[str, object]:
+        """Summarize vault size, status breakdown, and largest Markdown files."""
+        self.maybe_sync_vault()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, status, file_path FROM memories"
+            ).fetchall()
+
+        by_status: dict[str, int] = {"active": 0, "superseded": 0, "archived": 0}
+        sized: list[dict[str, object]] = []
+        total_bytes = 0
+        for row in rows:
+            st_key = str(row["status"])
+            by_status[st_key] = by_status.get(st_key, 0) + 1
+            fp = Path(row["file_path"])
+            try:
+                fsize = fp.stat().st_size
+            except OSError:
+                fsize = 0
+            total_bytes += fsize
+            sized.append({"id": row["id"], "status": st_key, "bytes": fsize})
+
+        sized.sort(key=lambda item: int(item["bytes"]), reverse=True)
+        return {
+            "counts": by_status,
+            "total_bytes": total_bytes,
+            "largest_files": sized[:5],
+        }
+
+    def prune_inactive(self, older_than_days: int = 90, dry_run: bool = True) -> dict[str, object]:
+        """Move archived/superseded notes older than N days into vault/.archive/ (never touches active)."""
+        self.maybe_sync_vault()
+        cutoff = datetime.now(timezone.utc) - timedelta(days=max(0, older_than_days))
+
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, status, updated_at, file_path
+                FROM memories
+                WHERE status IN ('archived', 'superseded')
+                """
+            ).fetchall()
+
+        candidates: list[dict[str, str]] = []
+        for row in rows:
+            dt = _parse_iso(row["updated_at"])
+            if dt is not None and dt <= cutoff:
+                candidates.append(
+                    {
+                        "id": row["id"],
+                        "status": row["status"],
+                        "updated_at": row["updated_at"],
+                        "file_path": row["file_path"],
+                    }
+                )
+
+        moved: list[str] = []
+        if not dry_run and candidates:
+            archive_dir = self.vault.vault_dir / ".archive"
+            archive_dir.mkdir(parents=True, exist_ok=True)
+            for item in candidates:
+                src = Path(item["file_path"])
+                if src.exists():
+                    dest = archive_dir / src.name
+                    shutil.move(str(src), str(dest))
+                    moved.append(item["id"])
+            self.sync_vault()
+
+        return {
+            "dry_run": dry_run,
+            "older_than_days": older_than_days,
+            "matched": len(candidates),
+            "moved": len(moved),
+            "ids": [c["id"] for c in candidates],
+        }

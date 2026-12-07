@@ -17,7 +17,7 @@ Follow these rules consistently so knowledge stays accurate across all IDEs and 
 - Only call `read_memory(memory_id="...")` on results that look directly relevant.
 
 ## 2. When to Save Memories (`remember`)
-Save concise, atomic memories for:
+Save concise, atomic memories (**ideal 10–30 lines**; never dump raw logs, full source files, or chat transcripts):
 - **decision**: Architectural choices, library selections, trade-offs, and why alternatives were rejected.
 - **bugfix**: Non-obvious root causes and fixes that could recur.
 - **pattern**: Reusable code conventions, deployment steps, or project-specific idioms.

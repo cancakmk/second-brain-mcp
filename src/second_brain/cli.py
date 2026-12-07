@@ -75,6 +75,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     bak_p.add_argument("--no-push", action="store_true", help="Commit locally without pushing")
 
+    prune_p = sub.add_parser(
+        "prune",
+        help="Move old archived/superseded notes into vault/.archive/ (dry-run by default)",
+    )
+    prune_p.add_argument(
+        "--older-than",
+        type=int,
+        default=90,
+        help="Prune inactive notes older than N days (default: 90)",
+    )
+    prune_p.add_argument(
+        "--apply",
+        action="store_true",
+        help="Actually move matching files to vault/.archive/ (without this flag, only previews)",
+    )
+
     args = parser.parse_args(argv)
     settings = Settings.from_env()
 
@@ -116,6 +132,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res.get("status") in ("ok", "clean") else 1
 
+    if args.command == "prune":
+        vault = MarkdownVault(settings.vault_dir)
+        index = MemoryIndex(vault=vault, db_path=settings.db_path, min_score=settings.min_score)
+        index.sync_vault()
+        res = index.prune_inactive(older_than_days=args.older_than, dry_run=not args.apply)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
     if args.command == "doctor":
         vault = MarkdownVault(settings.vault_dir)
         index = MemoryIndex(vault=vault, db_path=settings.db_path, min_score=settings.min_score)
@@ -130,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
             "embedding_provider": settings.embedding_provider,
             "backup_repo_configured": bool(settings.backup_repo),
             "memories": sync_info,
+            "hygiene": index.hygiene_report(),
             "skills": [s.name for s in skills],
         }
         exit_code = 0

@@ -144,3 +144,38 @@ def test_update_memory_and_auto_sync_on_manual_markdown_edit(tmp_path: Path):
 
     manual_hits = idx.recall("memcached fallback")
     assert [h.id for h in manual_hits] == [rec.id]
+
+
+def test_hygiene_report_and_prune_inactive(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    active = idx.remember(title="Active rule", content="Keep forever.", memory_type="decision")
+    old = idx.remember(title="Old bug", content="Old workaround.", memory_type="bugfix")
+    idx.forget_memory(old.id, reason="no longer relevant")
+
+    # Backdate the archived note's updated_at so it qualifies for pruning
+    old_path = Path(idx.read_memory(old.id).file_path)
+    old_raw = old_path.read_text(encoding="utf-8")
+    old_rec = idx.read_memory(old.id)
+    old_path.write_text(
+        old_raw.replace(old_rec.updated_at, "2024-01-01T00:00:00Z"),
+        encoding="utf-8",
+    )
+    idx.sync_vault()
+
+    report = idx.hygiene_report()
+    assert report["counts"]["active"] == 1
+    assert report["counts"]["archived"] == 1
+    assert report["total_bytes"] > 0
+
+    dry = idx.prune_inactive(older_than_days=30, dry_run=True)
+    assert dry["matched"] == 1
+    assert dry["moved"] == 0
+    assert old_path.exists()
+
+    applied = idx.prune_inactive(older_than_days=30, dry_run=False)
+    assert applied["moved"] == 1
+    assert not old_path.exists()
+    assert (tmp_path / "vault" / ".archive" / old_path.name).exists()
+    # Active note is untouched and still searchable
+    assert idx.read_memory(active.id) is not None
+    assert idx.read_memory(old.id) is None

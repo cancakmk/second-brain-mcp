@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from mcp.server.context import ServerRequestContext
@@ -12,6 +13,7 @@ from mcp_types import INVALID_PARAMS, RequestParams, Result
 from pydantic import BaseModel
 
 from .models import SkillDocument
+from .skills_loader import load_skills
 
 
 class SkillsListParams(RequestParams):
@@ -82,9 +84,11 @@ class SkillsExtension(Extension):
 
     identifier = "io.modelcontextprotocol/skills"
 
-    def __init__(self, skills: Sequence[SkillDocument]) -> None:
-        self._entries = [_to_entry(doc) for doc in skills]
-        self._by_uri = {entry.uri: entry for entry in self._entries}
+    def __init__(self, skills_dir: Path) -> None:
+        self._skills_dir = skills_dir
+
+    def _load_entries(self) -> list[SkillEntry]:
+        return [_to_entry(doc) for doc in load_skills(self._skills_dir)]
 
     def methods(self) -> Sequence[MethodBinding]:
         return (
@@ -106,7 +110,7 @@ class SkillsExtension(Extension):
         params: SkillsListParams,
     ) -> SkillsListResult:
         del ctx, params
-        return SkillsListResult(skills=self._entries)
+        return SkillsListResult(skills=self._load_entries())
 
     async def _handle_get(
         self,
@@ -114,7 +118,8 @@ class SkillsExtension(Extension):
         params: SkillsGetParams,
     ) -> SkillsGetResult:
         del ctx
-        entry = self._by_uri.get(params.uri)
+        by_uri = {entry.uri: entry for entry in self._load_entries()}
+        entry = by_uri.get(params.uri)
         if entry is None:
             raise MCPError(code=INVALID_PARAMS, message=f"Unknown skill URI: {params.uri}")
         return SkillsGetResult(skill=entry)

@@ -24,12 +24,18 @@ You are connected to the user's central Second Brain (Markdown + FTS5).
 1. At the start of a project task, call `get_project_context(project)` or `recall(query, project)`.
 2. Use `list_memories(project, memory_type)` to browse recent memories or all preferences.
 3. Call `read_memory(memory_id)` to inspect full details of relevant hits.
-4. Save important architectural decisions, non-obvious bugfixes, reusable patterns, and user preferences with `remember(...)`.
+4. Keep every note short and atomic (10-30 lines). Never dump raw logs, full source files, or chat transcripts.
+5. Save important architectural decisions, non-obvious bugfixes, reusable patterns, and user preferences with `remember(...)`.
    Always include 5-8 bilingual Turkish + English `keywords` so searches work across both languages.
-5. Use `update_memory(memory_id, ...)` to refine/append to an existing note, and `supersede_memory(old_id, ...)` when a new decision replaces an older one.
-6. Never store secrets, passwords, API keys, or tokens.
-7. For full playbooks, read MCP resources under `skill://second-brain/<name>/SKILL.md`.\
+6. Use `update_memory(memory_id, ...)` to refine/append to an existing note, and `supersede_memory(old_id, ...)` when a new decision replaces an older one (avoid duplicates).
+7. Never store secrets, passwords, API keys, or tokens.
+8. For full playbooks, read MCP resources under `skill://second-brain/<name>/SKILL.md`.\
 """
+
+
+def _compact_dict(data: dict[str, Any]) -> dict[str, Any]:
+    """Drop None and empty list fields to save context tokens without losing info."""
+    return {k: v for k, v in data.items() if v is not None and v != []}
 
 
 def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
@@ -50,18 +56,37 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         name="second-brain",
         instructions=SERVER_INSTRUCTIONS,
         version="0.1.0",
-        extensions=[SkillsExtension(skills)],
+        extensions=[SkillsExtension(settings.skills_dir)],
     )
 
     @mcp.tool()
-    def get_project_context(project: str, limit: int = 12) -> dict[str, Any]:
-        """Load active decisions, patterns, project summary, and global preferences for a project."""
+    def get_project_context(
+        project: str,
+        limit: int = 12,
+        budget_chars: int = 4000,
+    ) -> dict[str, Any]:
+        """Load active decisions, patterns, project summary, and global preferences within a character budget."""
         items = index.get_project_context(project=project, limit=max(1, min(limit, 30)))
-        return {
+        budget = max(500, min(budget_chars, 32000))
+        kept: list[dict[str, Any]] = []
+        used = 0
+        for item in items:
+            compact = _compact_dict(asdict(item))
+            item_len = len(json.dumps(compact, ensure_ascii=False))
+            if kept and (used + item_len) > budget:
+                break
+            kept.append(compact)
+            used += item_len
+
+        result: dict[str, Any] = {
             "project": project,
-            "count": len(items),
-            "memories": [asdict(item) for item in items],
+            "count": len(kept),
+            "memories": kept,
         }
+        omitted = len(items) - len(kept)
+        if omitted > 0:
+            result["omitted"] = omitted
+        return result
 
     @mcp.tool()
     def recall(
@@ -85,18 +110,28 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
             "query": query,
             "project": project,
             "count": len(results),
-            "results": [asdict(r) for r in results],
+            "results": [_compact_dict(asdict(r)) for r in results],
         }
 
     @mcp.tool()
-    def read_memory(memory_id: str) -> dict[str, Any]:
-        """Read the full Markdown content and metadata of a specific memory by ID."""
+    def read_memory(
+        memory_id: str,
+        max_chars: int = 8000,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Read the Markdown content and metadata of a specific memory (supports offset/max_chars for long notes)."""
         rec = index.read_memory(memory_id)
         if rec is None or rec.visibility == "private":
             return {"found": False, "memory_id": memory_id}
-        return {
-            "found": True,
-            "memory": {
+
+        start = max(0, offset)
+        cap = max(200, min(max_chars, 100000))
+        full_body = rec.body
+        body_slice = full_body[start : start + cap]
+        truncated = (start + cap) < len(full_body)
+
+        mem_payload: dict[str, Any] = _compact_dict(
+            {
                 "id": rec.id,
                 "title": rec.title,
                 "type": rec.memory_type,
@@ -109,9 +144,14 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
                 "links": rec.links,
                 "created_at": rec.created_at,
                 "updated_at": rec.updated_at,
-                "body": rec.body,
-            },
-        }
+                "body": body_slice,
+            }
+        )
+        if truncated:
+            mem_payload["truncated"] = True
+            mem_payload["next_offset"] = start + cap
+            mem_payload["total_chars"] = len(full_body)
+        return {"found": True, "memory": mem_payload}
 
     @mcp.tool()
     def remember(
@@ -124,6 +164,7 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         keywords: list[str] | None = None,
         links: list[str] | None = None,
         visibility: str = "shared",
+        allow_duplicate: bool = False,
     ) -> dict[str, Any]:
         """Save a new memory (decision, bugfix, pattern, preference, project, note) to Markdown & index."""
         size_err = validate_memory_input(
@@ -145,6 +186,20 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
 
         mtype: MemoryType = memory_type if memory_type in VALID_MEMORY_TYPES else "note"  # type: ignore[assignment]
         vis: Visibility = visibility if visibility in ("shared", "private") else "shared"  # type: ignore[assignment]
+
+        if not allow_duplicate and vis != "private":
+            dup = index.find_duplicate(title=title, project=project, memory_type=mtype)
+            if dup is not None:
+                return {
+                    "saved": False,
+                    "duplicate_of": dup.id,
+                    "duplicate_title": dup.title,
+                    "error": (
+                        f"An active memory with the same title already exists ('{dup.id}'). "
+                        "Use update_memory or supersede_memory instead, or pass allow_duplicate=True."
+                    ),
+                }
+
         rec = index.remember(
             title=title,
             content=content,
@@ -181,7 +236,7 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
             "project": project,
             "memory_type": memory_type,
             "count": len(items),
-            "memories": [asdict(item) for item in items],
+            "memories": [_compact_dict(asdict(item)) for item in items],
         }
 
     @mcp.tool()
@@ -200,10 +255,14 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         if existing is None or existing.visibility == "private":
             return {"updated": False, "error": f"Memory not found: {memory_id}"}
 
+        combined_body = (
+            f"{existing.body}\n\n{append_content.strip()}".strip()
+            if (content is None and append_content is not None and append_content.strip())
+            else content
+        )
         size_err = validate_memory_input(
             title=title,
-            content=content,
-            append_content=append_content,
+            content=combined_body,
             summary=summary,
             tags=tags,
             keywords=keywords,
@@ -297,12 +356,15 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
             return {"archived": False, "error": str(exc)}
         return {"archived": True, "id": rec.id, "status": rec.status}
 
-    # Register bundled skills as MCP Resources (works in Antigravity, VS Code, OpenCode)
+    # Register bundled skills as MCP Resources (plus dynamic template for newly added skills)
     for skill in skills:
 
-        def _make_skill_reader(doc_content: str):
+        def _make_skill_reader(skill_name: str):
             def _read_skill() -> str:
-                return doc_content
+                for doc in load_skills(settings.skills_dir):
+                    if doc.name == skill_name:
+                        return doc.content
+                return f"Skill '{skill_name}' not found."
 
             return _read_skill
 
@@ -311,7 +373,19 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
             name=f"skill-{skill.name}",
             description=skill.description,
             mime_type="text/markdown",
-        )(_make_skill_reader(skill.content))
+        )(_make_skill_reader(skill.name))
+
+    @mcp.resource(
+        "skill://second-brain/{skill_name}/SKILL.md",
+        name="dynamic-skill",
+        description="Read any skill document from the server skills/ directory",
+        mime_type="text/markdown",
+    )
+    def read_dynamic_skill(skill_name: str) -> str:
+        for doc in load_skills(settings.skills_dir):
+            if doc.name == skill_name:
+                return doc.content
+        return f"Skill '{skill_name}' not found."
 
     @mcp.resource(
         "brain://memory/{memory_id}",
