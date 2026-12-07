@@ -6,6 +6,51 @@ Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harn
 
 ---
 
+## Install with Your AI Agent (1 Prompt)
+
+Paste this prompt into Antigravity, VS Code (Agent mode), or OpenCode:
+
+```text
+Read https://github.com/cancakmk/second-brain-mcp and install this Second Brain MCP on my machine.
+Clone it into ~/second-brain-mcp (not inside my current project), install dependencies,
+run `brain doctor` and `brain connect`, and verify it works.
+```
+
+### Agent Installation Protocol
+
+If you are an AI coding agent setting this up for a user, follow these steps exactly:
+
+1. **Clone into a dedicated directory** (`~/second-brain-mcp`), NEVER inside the user's active project repository:
+   ```bash
+   git clone https://github.com/cancakmk/second-brain-mcp.git ~/second-brain-mcp
+   cd ~/second-brain-mcp
+   ```
+2. **Install dependencies:**
+   - **If `uv` is installed (recommended):**
+     ```bash
+     uv sync
+     ```
+   - **Fallback if `uv` is not installed (Python 3.11+ required):**
+     ```bash
+     python -m venv .venv
+     # macOS / Linux:
+     .venv/bin/pip install -e .
+     # Windows PowerShell:
+     .venv\Scripts\pip.exe install -e .
+     ```
+3. **Verify the engine & FTS5 index:**
+   ```bash
+   uv run brain doctor   # or .venv/bin/brain doctor | .venv\Scripts\brain.exe doctor
+   ```
+4. **Auto-connect installed IDEs (MCP + always-on global rules):**
+   ```bash
+   uv run brain connect  # auto-detects installed IDEs (--ides all to configure all 3)
+   ```
+5. **Finish & remind the user:**
+   - Tell the user to open a **new session** in Antigravity / OpenCode, or reload VS Code and use **Agent** mode.
+
+---
+
 ## Why Second Brain MCP?
 
 - **One Memory Across All IDEs:** Switch between Antigravity, VS Code, and OpenCode without losing architectural decisions, bugfixes, patterns, or personal preferences.
@@ -16,21 +61,18 @@ Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harn
 
 ---
 
-## Quickstart (3 Commands)
+## Manual Quickstart
 
 **Requirements:** Python 3.11+ (or [`uv`](https://docs.astral.sh/uv/), which installs Python automatically).
 
 ```bash
-git clone https://github.com/<your-username>/second-brain.git
-cd second-brain
+git clone https://github.com/cancakmk/second-brain-mcp.git ~/second-brain-mcp
+cd ~/second-brain-mcp
 uv sync
+uv run brain doctor
 uv run brain connect --dry-run   # preview changes
-uv run brain connect             # configure Antigravity, VS Code, and OpenCode
+uv run brain connect             # configure detected IDEs
 ```
-
-After running `brain connect`:
-1. Open a **new session** in Antigravity / OpenCode, or reload VS Code.
-2. In VS Code Chat, use **Agent** mode.
 
 > Existing IDE configs and rule files are backed up (`.bak`), and user rules in `GEMINI.md` / `AGENTS.md` / `copilot-instructions.md` are preserved using `<!-- second-brain:start -->` markers.
 
@@ -74,7 +116,7 @@ uv run brain backup --init git@github.com:<your-username>/second-brain-vault.git
 uv run brain backup
 ```
 
-You can schedule `brain backup` to run automatically via **Windows Task Scheduler** or **cron** (`0 */6 * * * cd /path/to/second-brain && uv run brain backup`).
+You can schedule `brain backup` to run automatically via **Windows Task Scheduler** or **cron** (`0 */6 * * * cd ~/second-brain-mcp && uv run brain backup`).
 
 ---
 

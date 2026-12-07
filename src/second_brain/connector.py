@@ -146,6 +146,36 @@ def _write_text_file(path: Path, content: str, *, dry_run: bool = False) -> str:
     return f"wrote file: {path}"
 
 
+def detect_installed_ides(
+    home_dir: Path,
+    appdata_dir: Path | None = None,
+    plat: str | None = None,
+) -> list[str]:
+    """Detect which supported IDEs appear to be installed on this machine."""
+    detected: list[str] = []
+    p = (plat or sys.platform).lower()
+
+    if (home_dir / ".gemini").exists():
+        detected.append("antigravity")
+
+    vs_code_dir = (
+        (appdata_dir or (home_dir / "AppData" / "Roaming")) / "Code"
+        if p.startswith("win")
+        else (
+            home_dir / "Library" / "Application Support" / "Code"
+            if p == "darwin"
+            else home_dir / ".config" / "Code"
+        )
+    )
+    if (home_dir / ".copilot").exists() or (home_dir / ".vscode").exists() or vs_code_dir.exists():
+        detected.append("vscode")
+
+    if (home_dir / ".config" / "opencode").exists():
+        detected.append("opencode")
+
+    return detected
+
+
 def connect_ides(
     settings: Settings,
     *,
@@ -171,7 +201,15 @@ def connect_ides(
     appdata_raw = os.getenv("APPDATA")
     appdata_dir = appdata or (Path(appdata_raw) if appdata_raw else None)
 
-    selected = {i.strip().lower() for i in ides if i.strip()}
+    raw_selected = {i.strip().lower() for i in ides if i.strip()}
+    if "all" in raw_selected:
+        selected = {"antigravity", "vscode", "opencode"}
+    elif "auto" in raw_selected or not raw_selected:
+        detected = detect_installed_ides(home_dir, appdata_dir, plat)
+        selected = set(detected) if detected else {"antigravity", "vscode", "opencode"}
+    else:
+        selected = raw_selected
+
     actions: list[str] = []
 
     cmd = resolve_brain_command()

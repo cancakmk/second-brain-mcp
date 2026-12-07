@@ -90,3 +90,16 @@ def test_connect_http_and_dry_run(tmp_path: Path):
     vs_json = json.loads((home / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))
     assert vs_json["mcpServers"]["second-brain"]["url"] == "http://pi.local:8765/mcp"
     assert vs_json["mcpServers"]["second-brain"]["headers"]["Authorization"] == "Bearer tok123"
+
+
+def test_connect_auto_detects_only_installed_ides(tmp_path: Path):
+    home = tmp_path / "home"
+    appdata = tmp_path / "appdata"
+    (home / ".copilot").mkdir(parents=True)
+    s = _settings(tmp_path)
+
+    connect_ides(s, mode="stdio", ides=("auto",), home=home, appdata=appdata, platform="linux")
+
+    assert (home / ".copilot" / "mcp-config.json").exists()
+    assert not (home / ".gemini").exists()
+    assert not (home / ".config" / "opencode").exists()

@@ -46,8 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     conn_p.add_argument("--token", default="", help="Bearer token (required for --mode http)")
     conn_p.add_argument(
         "--ides",
-        default="antigravity,vscode,opencode",
-        help="Comma-separated IDEs (antigravity,vscode,opencode)",
+        default="auto",
+        help="Comma-separated IDEs: auto, all, antigravity, vscode, opencode (default: auto)",
     )
     conn_p.add_argument("--dry-run", action="store_true", help="Preview changes without writing files")
     conn_p.add_argument("--no-rules", action="store_true", help="Skip always-on global rules")
