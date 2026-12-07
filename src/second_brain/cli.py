@@ -94,10 +94,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "backup":
+        remote = args.init or settings.backup_repo
         if args.init is not None:
-            info = init_vault_backup(settings.vault_dir, remote_url=args.init)
+            info = init_vault_backup(settings.vault_dir, remote_url=remote)
             print(json.dumps(info, indent=2, ensure_ascii=False))
             return 0
+        if settings.backup_repo and not (settings.vault_dir / ".git").exists():
+            init_vault_backup(settings.vault_dir, remote_url=settings.backup_repo)
         res = run_vault_backup(settings.vault_dir, push=not args.no_push)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res.get("status") in ("ok", "clean") else 1

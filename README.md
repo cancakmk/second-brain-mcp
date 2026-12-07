@@ -127,13 +127,15 @@ Run any command with `uv run brain <command>` (or `.venv/bin/brain` / `.venv\Scr
 
 ## Private Vault Backup (Git)
 
-The repository's `.gitignore` excludes `vault/**/*.md` so your personal notes are never pushed to a public repo. To back up your `vault/` to your own **private** Git repository:
+The repository's `.gitignore` excludes `vault/**/*.md` and `.env` so your personal notes and settings are never pushed to a public repo. To back up your `vault/` to your own **private** Git repository, set `BRAIN_BACKUP_REPO` in `.env` (or pass `--init`):
 
 ```bash
-# 1. Initialize private backup inside vault/
-uv run brain backup --init git@github.com:<your-username>/second-brain-vault.git
+# Option A: Store your private backup repo in .env (recommended)
+echo "BRAIN_BACKUP_REPO=git@github.com:<your-username>/second-brain-vault.git" >> .env
+uv run brain backup
 
-# 2. Run a backup anytime (commits changes and pushes if online)
+# Option B: Initialize explicitly via CLI
+uv run brain backup --init git@github.com:<your-username>/second-brain-vault.git
 uv run brain backup
 ```
 
