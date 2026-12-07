@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 from .config import Settings
 from .index import MemoryIndex
 from .models import VALID_MEMORY_TYPES, MemoryType, Visibility
+from .skills_extension import SkillsExtension
 from .skills_loader import load_skills
 from .vault import MarkdownVault
 
@@ -48,6 +49,7 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         name="second-brain",
         instructions=SERVER_INSTRUCTIONS,
         version="0.1.0",
+        extensions=[SkillsExtension(skills)],
     )
 
     @mcp.tool()

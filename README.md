@@ -78,14 +78,19 @@ uv run brain connect             # configure detected IDEs
 
 ---
 
-## Supported IDEs
+## Supported IDEs & Protocol Compatibility
 
-| IDE / Client | Transport (`stdio`) | Config File | Always-On Rule File |
-| :--- | :--- | :--- | :--- |
-| **Antigravity** | `stdio` / HTTP | `~/.gemini/config/mcp_config.json` | `~/.gemini/config/GEMINI.md` |
-| **VS Code (1.149+)** | `stdio` / HTTP | `~/.copilot/mcp-config.json` | `~/.copilot/copilot-instructions.md` |
-| **OpenCode** | `local` / remote | `~/.config/opencode/opencode.json` | `~/.config/opencode/AGENTS.md` |
-| **Other MCP Clients** | `brain serve --stdio` or `/mcp` | See [clients/](clients/) | — |
+The server speaks standard **MCP (JSON-RPC 2.0)** over **`stdio`** and **`Streamable HTTP` (`/mcp`)**, and also implements **SEP-2640 (`io.modelcontextprotocol/skills` — Skills over MCP)** alongside standard MCP `Resources` and `Prompts`.
+
+| IDE / Client | Transport | SEP-2640 (`skills/list`) | Config File | Always-On Rule File |
+| :--- | :--- | :---: | :--- | :--- |
+| **VS Code (1.147+ / 1.149+)** | `stdio` / HTTP | **Native** | `~/.copilot/mcp-config.json` | `~/.copilot/copilot-instructions.md` |
+| **Claude / Claude Code** | `stdio` / HTTP | **Native** | `.mcp.json` / `~/.claude.json` | `CLAUDE.md` |
+| **Google Antigravity** | `stdio` / HTTP | Via `Resources` + `brain connect` | `~/.gemini/config/mcp_config.json` | `~/.gemini/config/GEMINI.md` |
+| **OpenCode** | `local` / remote | Via `Resources` + `brain connect` | `~/.config/opencode/opencode.json` | `~/.config/opencode/AGENTS.md` |
+| **Cursor, Windsurf, JetBrains, Zed, Cline, Roo Code** | `brain serve --stdio` or `/mcp` | Via `Resources` + `Prompts` | See [clients/](clients/) | — |
+
+> **Why both?** Clients with native **SEP-2640** support automatically discover server-hosted skills (`skills/list`, `skills/get`, `resources/read`), while all other MCP clients get the exact same workflows via `brain connect`'s always-on rules and standard MCP `Resources`.
 
 ---
 

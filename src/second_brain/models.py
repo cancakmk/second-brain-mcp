@@ -81,13 +81,16 @@ class SearchResult:
 
 @dataclass(frozen=True)
 class SkillDocument:
-    """Skill markdown document served via MCP resources and prompts."""
+    """Skill markdown document served via MCP resources, prompts, and SEP-2640."""
 
     name: str
     description: str
     content: str
     uri: str
     file_path: str
+    frontmatter: dict[str, object] = field(default_factory=dict)
+    digest: str = ""
+    size: int = 0
 
 
 class Embedder(Protocol):

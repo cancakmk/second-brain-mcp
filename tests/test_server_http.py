@@ -41,7 +41,9 @@ def _parse_mcp_response(resp: httpx.Response) -> dict:
 
 def test_health_and_bearer_auth_and_mcp_roundtrip(tmp_path: Path):
     settings = _make_settings(tmp_path)
-    app, _, _ = create_asgi_app(settings)
+    app, mcp, _ = create_asgi_app(settings)
+    assert "io.modelcontextprotocol/skills" in mcp._lowlevel_server.extensions
+    assert "io.modelcontextprotocol/skills" in (mcp._lowlevel_server.get_capabilities().extensions or {})
 
     with TestClient(app) as client:
         # 1. /health is public
@@ -74,7 +76,7 @@ def test_health_and_bearer_auth_and_mcp_roundtrip(tmp_path: Path):
                 "id": 1,
                 "method": "initialize",
                 "params": {
-                    "protocolVersion": "2025-03-26",
+                    "protocolVersion": "2026-07-28",
                     "capabilities": {},
                     "clientInfo": {"name": "pytest", "version": "1.0"},
                 },
@@ -117,6 +119,61 @@ def test_health_and_bearer_auth_and_mcp_roundtrip(tmp_path: Path):
         assert res_resp.status_code == 200
         res_uris = {r["uri"] for r in _parse_mcp_response(res_resp)["result"]["resources"]}
         assert "skill://second-brain/memory-workflow/SKILL.md" in res_uris
+
+        # SEP-2640: skills/list, skills/get, error -32602 on unknown URI, and resources/read
+        skills_list_resp = client.post(
+            "/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 30, "method": "skills/list", "params": {}},
+        )
+        assert skills_list_resp.status_code == 200
+        skills_list_result = _parse_mcp_response(skills_list_resp)["result"]
+        assert skills_list_result["resultType"] == "complete"
+        assert len(skills_list_result["skills"]) == 1
+        skill_entry = skills_list_result["skills"][0]
+        assert skill_entry["uri"] == "skill://second-brain/memory-workflow/SKILL.md"
+        assert skill_entry["frontmatter"]["name"] == "memory-workflow"
+        assert skill_entry["resources"][0]["digest"].startswith("sha256:")
+        assert skill_entry["resources"][0]["size"] > 0
+
+        skills_get_resp = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 31,
+                "method": "skills/get",
+                "params": {"uri": "skill://second-brain/memory-workflow/SKILL.md"},
+            },
+        )
+        assert skills_get_resp.status_code == 200
+        assert _parse_mcp_response(skills_get_resp)["result"]["skill"]["frontmatter"]["name"] == "memory-workflow"
+
+        skills_bad_resp = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 32,
+                "method": "skills/get",
+                "params": {"uri": "skill://second-brain/does-not-exist/SKILL.md"},
+            },
+        )
+        assert skills_bad_resp.status_code == 200
+        assert _parse_mcp_response(skills_bad_resp)["error"]["code"] == -32602
+
+        read_skill_resp = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 33,
+                "method": "resources/read",
+                "params": {"uri": "skill://second-brain/memory-workflow/SKILL.md"},
+            },
+        )
+        assert read_skill_resp.status_code == 200
+        assert "Use recall first." in _parse_mcp_response(read_skill_resp)["result"]["contents"][0]["text"]
 
         rem_resp = client.post(
             "/mcp",
