@@ -65,3 +65,20 @@ def test_stdio_roundtrip(tmp_path: Path):
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_run_stdio_smoke_test(tmp_path: Path):
+    from second_brain.selftest import run_stdio_smoke_test
+
+    skills_dir = tmp_path / "skills"
+    (skills_dir / "memory-workflow").mkdir(parents=True)
+    (skills_dir / "memory-workflow" / "SKILL.md").write_text(
+        "---\nname: memory-workflow\ndescription: Smoke workflow\n---\n\n# Workflow\n",
+        encoding="utf-8",
+    )
+    res = run_stdio_smoke_test(skills_dir)
+    assert res["passed"] is True
+    assert res["tools_count"] >= 8
+    assert res["sep_2640"] is True
+    assert res["skills_count"] == 1
+    assert res["recall_hits"] >= 1

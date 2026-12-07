@@ -13,6 +13,7 @@ from .backup import init_vault_backup, run_vault_backup
 from .config import Settings
 from .connector import connect_ides
 from .index import MemoryIndex
+from .selftest import run_stdio_smoke_test
 from .server import create_asgi_app
 from .skills_loader import load_skills
 from .vault import MarkdownVault
@@ -34,7 +35,12 @@ def main(argv: list[str] | None = None) -> int:
     search_p.add_argument("--project", default=None, help="Optional project scope")
     search_p.add_argument("--limit", type=int, default=5, help="Max results")
 
-    sub.add_parser("doctor", help="Check vault, SQLite FTS5, skills, and auth status")
+    doc_p = sub.add_parser("doctor", help="Check vault, SQLite FTS5, skills, and auth status")
+    doc_p.add_argument(
+        "--smoke",
+        action="store_true",
+        help="Run an isolated end-to-end stdio MCP round-trip test",
+    )
     sub.add_parser("token", help="Generate a secure random Bearer token")
 
     conn_p = sub.add_parser(
@@ -117,11 +123,19 @@ def main(argv: list[str] | None = None) -> int:
             "skills_dir": str(settings.skills_dir),
             "auth_token_configured": bool(settings.auth_token),
             "embedding_provider": settings.embedding_provider,
+            "backup_repo_configured": bool(settings.backup_repo),
             "memories": sync_info,
             "skills": [s.name for s in skills],
         }
+        exit_code = 0
+        if args.smoke:
+            smoke = run_stdio_smoke_test(settings.skills_dir)
+            report["smoke_test"] = smoke
+            if not smoke.get("passed"):
+                report["status"] = "failed"
+                exit_code = 1
         print(json.dumps(report, indent=2, ensure_ascii=False))
-        return 0
+        return exit_code
 
     if args.command == "reindex":
         vault = MarkdownVault(settings.vault_dir)

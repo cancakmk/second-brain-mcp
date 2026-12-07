@@ -38,9 +38,9 @@ If you are an AI coding agent setting this up for a user, follow these steps exa
      # Windows PowerShell:
      .venv\Scripts\pip.exe install -e .
      ```
-3. **Verify the engine & FTS5 index:**
+3. **Verify the engine, FTS5, and end-to-end stdio MCP round-trip:**
    ```bash
-   uv run brain doctor   # or .venv/bin/brain doctor | .venv\Scripts\brain.exe doctor
+   uv run brain doctor --smoke   # or .venv/bin/brain doctor --smoke | .venv\Scripts\brain.exe doctor --smoke
    ```
 4. **Auto-connect installed IDEs (MCP + always-on global rules):**
    ```bash
@@ -117,7 +117,7 @@ Run any command with `uv run brain <command>` (or `.venv/bin/brain` / `.venv\Scr
 | :--- | :--- | :--- |
 | `brain serve` | `--stdio`, `--host`, `--port` | Start the MCP server (`stdio` for local IDEs, or Streamable HTTP `/mcp` for remote) |
 | `brain connect` | `--mode {stdio,http}`, `--url`, `--token`, `--ides {auto,all,...}`, `--dry-run`, `--no-rules`, `--no-skills` | Connect detected IDEs with MCP entries and always-on rules |
-| `brain doctor` | — | Check vault, SQLite FTS5, bundled skills, and auth configuration |
+| `brain doctor` | `--smoke` | Check vault, SQLite FTS5, skills, and optionally run an isolated end-to-end stdio MCP test |
 | `brain reindex` | — | Rebuild/sync the SQLite FTS5 index from `vault/` Markdown files |
 | `brain search <query>` | `--project`, `--limit` | Test a `recall` query directly from the terminal |
 | `brain backup` | `--init [REMOTE_URL]`, `--no-push` | Commit and push `vault/` Markdown notes to your private Git repo |
