@@ -25,6 +25,13 @@ Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harn
 
 ![Second Brain MCP — Standard MCP IDEs](docs/assets/architecture-standard.jpg)
 
+> [!TIP]
+> **Future-Proof (Zero-Config Upgrade when an IDE adds SEP-2640):** Second Brain MCP already exposes the `io.modelcontextprotocol/skills` extension (`skills/list` & `skills/get`) with live reload. As soon as any Standard MCP IDE ships SEP-2640 support, **no code changes or reinstall are needed**:
+> - **Automatic discovery:** The IDE negotiates `io.modelcontextprotocol/skills` on connect and immediately sees every skill under `skills/` (`memory-workflow`, `session-distill`, and any custom skills you add).
+> - **Centralized live reload:** Edit or add a `SKILL.md` once under `skills/` and every SEP-2640 IDE picks it up without restarting the server or copying files into per-IDE folders.
+> - **Progressive disclosure:** IDEs fetch lightweight skill metadata via `skills/list` and load the full `SKILL.md` via `skills/get` only when relevant, keeping token usage low.
+> - **No conflict with always-on rules:** Your `GEMINI.md` / `AGENTS.md` / `copilot-instructions.md` always-on block continues to guarantee reflexive `recall` calls; you can optionally run `brain connect --no-skills` to skip local `SKILL.md` copies.
+
 ---
 
 ## Cross-IDE Demo
