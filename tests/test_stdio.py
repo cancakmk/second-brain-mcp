@@ -1,7 +1,9 @@
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 
@@ -43,11 +45,43 @@ def test_stdio_roundtrip(tmp_path: Path):
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         ]
-        payload = "\n".join(json.dumps(m) for m in messages) + "\n"
-        stdout_data, stderr_data = proc.communicate(input=payload, timeout=15)
+        for msg in messages:
+            proc.stdin.write(json.dumps(msg) + "\n")
+        proc.stdin.flush()
 
-        lines = [json.loads(line) for line in stdout_data.splitlines() if line.strip()]
-        by_id = {msg.get("id"): msg for msg in lines if "id" in msg}
+        q: queue.Queue[str | None] = queue.Queue()
+
+        def _reader() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                q.put(line)
+            q.put(None)
+
+        threading.Thread(target=_reader, daemon=True).start()
+
+        by_id: dict[int, dict] = {}
+        while 1 not in by_id or 2 not in by_id:
+            try:
+                raw_line = q.get(timeout=15)
+            except queue.Empty:
+                break
+            if raw_line is None:
+                break
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            parsed = json.loads(stripped)
+            if "id" in parsed:
+                by_id[parsed["id"]] = parsed
+
+        proc.stdin.close()
+        stderr_data = ""
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        if proc.stderr is not None and (1 not in by_id or 2 not in by_id):
+            stderr_data = proc.stderr.read()
 
         assert 1 in by_id, f"Missing initialize response. stderr={stderr_data}"
         assert 2 in by_id, f"Missing tools/list response. stderr={stderr_data}"
