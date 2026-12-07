@@ -1,0 +1,222 @@
+"""Markdown vault reader/writer with YAML frontmatter and atomic writes."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .models import TYPE_TO_FOLDER, VALID_MEMORY_TYPES, MemoryRecord, MemoryStatus, MemoryType, Visibility
+from .text_utils import slugify
+
+_WIKILINK_RE = re.compile(r"\[\[([a-zA-Z0-9_.\-/]+)(?:\|[^\]]+)?\]\]")
+_TYPE_PREFIX = {
+    "decision": "dec",
+    "bugfix": "fix",
+    "pattern": "pat",
+    "preference": "pref",
+    "project": "proj",
+    "note": "note",
+}
+
+
+def utc_now_iso() -> str:
+    """Return current UTC timestamp in ISO-8601 format."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def compute_hash(text: str) -> str:
+    """Compute SHA-256 hex digest of UTF-8 text."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def extract_wikilinks(body: str) -> list[str]:
+    """Extract [[target]] or [[target|alias]] identifiers from markdown body."""
+    seen: set[str] = set()
+    links: list[str] = []
+    for match in _WIKILINK_RE.finditer(body or ""):
+        target = match.group(1).strip()
+        if target and target not in seen:
+            seen.add(target)
+            links.append(target)
+    return links
+
+
+def _ensure_list(value: Any) -> list[str]:
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    return []
+
+
+def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
+    """Split YAML frontmatter from markdown body."""
+    if not raw.startswith("---"):
+        return {}, raw.strip()
+    lines = raw.splitlines()
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return {}, raw.strip()
+    yaml_text = "\n".join(lines[1:end_idx])
+    body = "\n".join(lines[end_idx + 1 :]).strip()
+    parsed = yaml.safe_load(yaml_text) or {}
+    if not isinstance(parsed, dict):
+        parsed = {}
+    return parsed, body
+
+
+def _dump_markdown(meta: dict[str, Any], body: str) -> str:
+    yaml_str = yaml.safe_dump(
+        meta,
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+    ).strip()
+    return f"---\n{yaml_str}\n---\n\n{body.strip()}\n"
+
+
+def _atomic_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.stem}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+        os.replace(tmp_name, path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+class MarkdownVault:
+    """Manages Markdown memory files on disk as the canonical source of truth."""
+
+    def __init__(self, vault_dir: Path) -> None:
+        self.vault_dir = vault_dir
+        self.ensure_dirs()
+
+    def ensure_dirs(self) -> None:
+        """Create vault root and type subdirectories if missing."""
+        self.vault_dir.mkdir(parents=True, exist_ok=True)
+        for folder in TYPE_TO_FOLDER.values():
+            (self.vault_dir / folder).mkdir(parents=True, exist_ok=True)
+
+    def generate_id(self, memory_type: MemoryType, title: str) -> str:
+        """Generate a unique human-readable memory ID."""
+        prefix = _TYPE_PREFIX.get(memory_type, "note")
+        base_id = f"{prefix}-{slugify(title, max_len=40)}"
+        folder = self.vault_dir / TYPE_TO_FOLDER[memory_type]
+        if not (folder / f"{base_id}.md").exists():
+            return base_id
+        suffix = hashlib.sha256(f"{title}-{utc_now_iso()}".encode("utf-8")).hexdigest()[:6]
+        return f"{base_id}-{suffix}"
+
+    def path_for(self, memory_type: MemoryType, memory_id: str) -> Path:
+        folder = TYPE_TO_FOLDER.get(memory_type, "notes")
+        return self.vault_dir / folder / f"{memory_id}.md"
+
+    def save_record(self, record: MemoryRecord) -> MemoryRecord:
+        """Persist a MemoryRecord as Markdown with YAML frontmatter."""
+        now = utc_now_iso()
+        if not record.created_at:
+            record.created_at = now
+        record.updated_at = now
+
+        combined_links: list[str] = []
+        for link in [*record.links, *extract_wikilinks(record.body)]:
+            if link not in combined_links and link != record.id:
+                combined_links.append(link)
+        record.links = combined_links
+
+        meta: dict[str, Any] = {
+            "id": record.id,
+            "title": record.title,
+            "type": record.memory_type,
+            "project": record.project,
+            "status": record.status,
+            "supersedes": record.supersedes,
+            "visibility": record.visibility,
+            "summary": record.summary or record.body[:180].replace("\n", " ").strip(),
+            "tags": record.tags,
+            "keywords": record.keywords,
+            "links": record.links,
+            "created_at": record.created_at,
+            "updated_at": record.updated_at,
+        }
+        rendered = _dump_markdown(meta, record.body)
+        target = Path(record.file_path) if record.file_path else self.path_for(record.memory_type, record.id)
+        _atomic_write(target, rendered)
+        record.file_path = str(target)
+        record.content_hash = compute_hash(rendered)
+        return record
+
+    def read_file(self, path: Path) -> MemoryRecord:
+        """Parse a Markdown file into a MemoryRecord."""
+        raw = path.read_text(encoding="utf-8")
+        meta, body = _parse_frontmatter(raw)
+
+        raw_type = str(meta.get("type", "note")).strip().lower()
+        memory_type: MemoryType = raw_type if raw_type in VALID_MEMORY_TYPES else "note"  # type: ignore[assignment]
+
+        raw_status = str(meta.get("status", "active")).strip().lower()
+        status: MemoryStatus = raw_status if raw_status in ("active", "superseded", "archived") else "active"  # type: ignore[assignment]
+
+        raw_vis = str(meta.get("visibility", "shared")).strip().lower()
+        visibility: Visibility = raw_vis if raw_vis in ("shared", "private") else "shared"  # type: ignore[assignment]
+
+        mem_id = str(meta.get("id") or path.stem).strip()
+        title = str(meta.get("title") or mem_id).strip()
+        project_val = meta.get("project")
+        project = str(project_val).strip() if project_val else None
+
+        supersedes_val = meta.get("supersedes")
+        supersedes = str(supersedes_val).strip() if supersedes_val else None
+
+        links = _ensure_list(meta.get("links"))
+        for wl in extract_wikilinks(body):
+            if wl not in links and wl != mem_id:
+                links.append(wl)
+
+        return MemoryRecord(
+            id=mem_id,
+            title=title,
+            memory_type=memory_type,
+            body=body,
+            summary=str(meta.get("summary") or "").strip(),
+            project=project,
+            status=status,
+            supersedes=supersedes,
+            visibility=visibility,
+            tags=_ensure_list(meta.get("tags")),
+            keywords=_ensure_list(meta.get("keywords")),
+            links=links,
+            created_at=str(meta.get("created_at") or "").strip(),
+            updated_at=str(meta.get("updated_at") or "").strip(),
+            file_path=str(path),
+            content_hash=compute_hash(raw),
+        )
+
+    def scan_all(self) -> list[MemoryRecord]:
+        """Load all Markdown files from the vault."""
+        records: list[MemoryRecord] = []
+        for md_path in sorted(self.vault_dir.rglob("*.md")):
+            if md_path.name.startswith("."):
+                continue
+            try:
+                records.append(self.read_file(md_path))
+            except Exception:
+                continue
+        return records

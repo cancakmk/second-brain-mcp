@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "second-brain": {
+      "type": "local",
+      "command": [
+        "/path/to/second-brain/.venv/bin/brain",
+        "serve",
+        "--stdio"
+      ],
+      "environment": {
+        "BRAIN_VAULT_DIR": "/path/to/second-brain/vault",
+        "BRAIN_DB_PATH": "/path/to/second-brain/data/brain.db",
+        "BRAIN_SKILLS_DIR": "/path/to/second-brain/skills"
+      },
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,101 @@
+# Second Brain MCP
+
+A **cross-IDE, Markdown-first, zero-API-key** persistent memory server for AI coding agents — built on the **Model Context Protocol (MCP)** and **SQLite FTS5**.
+
+Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harness)**, **OpenCode**, and any MCP-compatible client on **Windows, macOS, and Linux**.
+
+---
+
+## Why Second Brain MCP?
+
+- **One Memory Across All IDEs:** Switch between Antigravity, VS Code, and OpenCode without losing architectural decisions, bugfixes, patterns, or personal preferences.
+- **Markdown as Truth (Obsidian-Compatible):** Every memory is a plain `.md` file with YAML frontmatter under `vault/`. You own your data forever; `data/brain.db` is a derived index that rebuilds anytime via `brain reindex`.
+- **Fast, Local, Zero-Embedding Search:** Weighted SQLite FTS5 BM25 (`title > tags & keywords > summary > body`), Turkish character normalization (`İ/ı/ş/ğ/ç/ö/ü`), bilingual keyword matching, `[[wikilink]]` 1-hop graph expansion, project scoping, `supersedes` chains, and abstention filtering (~1 ms on 500 notes).
+- **Automatic IDE Behavior:** `brain connect` installs both the MCP server entry and **always-on global rules** so agents automatically recall and remember without needing `@second-brain` in every prompt.
+- **Optional Self-Hosting (Raspberry Pi / Docker):** Run locally via `stdio` with zero background daemons, or deploy remotely via Streamable HTTP + Bearer auth + Tailscale.
+
+---
+
+## Quickstart (3 Commands)
+
+**Requirements:** Python 3.11+ (or [`uv`](https://docs.astral.sh/uv/), which installs Python automatically).
+
+```bash
+git clone https://github.com/<your-username>/second-brain.git
+cd second-brain
+uv sync
+uv run brain connect --dry-run   # preview changes
+uv run brain connect             # configure Antigravity, VS Code, and OpenCode
+```
+
+After running `brain connect`:
+1. Open a **new session** in Antigravity / OpenCode, or reload VS Code.
+2. In VS Code Chat, use **Agent** mode.
+
+> Existing IDE configs and rule files are backed up (`.bak`), and user rules in `GEMINI.md` / `AGENTS.md` / `copilot-instructions.md` are preserved using `<!-- second-brain:start -->` markers.
+
+---
+
+## Supported IDEs
+
+| IDE / Client | Transport (`stdio`) | Config File | Always-On Rule File |
+| :--- | :--- | :--- | :--- |
+| **Antigravity** | `stdio` / HTTP | `~/.gemini/config/mcp_config.json` | `~/.gemini/config/GEMINI.md` |
+| **VS Code (1.149+)** | `stdio` / HTTP | `~/.copilot/mcp-config.json` | `~/.copilot/copilot-instructions.md` |
+| **OpenCode** | `local` / remote | `~/.config/opencode/opencode.json` | `~/.config/opencode/AGENTS.md` |
+| **Other MCP Clients** | `brain serve --stdio` or `/mcp` | See [clients/](clients/) | — |
+
+---
+
+## MCP Tools (8)
+
+| Tool | Purpose |
+| :--- | :--- |
+| `get_project_context` | Load active decisions, patterns, project summary, and global preferences for a project |
+| `recall` | Search memories with weighted BM25, Turkish normalization, project scope, and 1-hop links |
+| `list_memories` | Browse recent active memories filtered by project or type |
+| `read_memory` | Read the full Markdown content and metadata of a memory |
+| `remember` | Save a new `decision`, `bugfix`, `pattern`, `preference`, `project`, or `note` |
+| `update_memory` | Update an existing memory in-place (or append notes/keywords) |
+| `supersede_memory` | Replace an outdated decision with a new one while linking history |
+| `forget_memory` | Safely archive a memory (`status: archived`) without deleting the file |
+
+---
+
+## Private Vault Backup (Git)
+
+The repository's `.gitignore` excludes `vault/**/*.md` so your personal notes are never pushed to a public repo. To back up your `vault/` to your own **private** Git repository:
+
+```bash
+# 1. Initialize private backup inside vault/
+uv run brain backup --init git@github.com:<your-username>/second-brain-vault.git
+
+# 2. Run a backup anytime (commits changes and pushes if online)
+uv run brain backup
+```
+
+You can schedule `brain backup` to run automatically via **Windows Task Scheduler** or **cron** (`0 */6 * * * cd /path/to/second-brain && uv run brain backup`).
+
+---
+
+## Optional: Remote Server (Raspberry Pi / Docker + Tailscale)
+
+To share one central brain across multiple machines:
+
+1. Copy the project to your Raspberry Pi / server and install [Tailscale](https://tailscale.com/).
+2. Generate a Bearer token and start the container:
+   ```bash
+   cp .env.example .env
+   # Set BRAIN_AUTH_TOKEN in .env (generate with: uv run brain token)
+   docker compose up -d --build
+   ```
+3. Point your IDEs on each device to the server:
+   ```bash
+   uv run brain connect --mode http --url "http://your-pi.tailnet.ts.net:8765/mcp" --token "YOUR_TOKEN"
+   ```
+
+---
+
+## License
+
+[MIT](LICENSE)

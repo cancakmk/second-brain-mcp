@@ -1,0 +1,146 @@
+from pathlib import Path
+
+from second_brain.index import MemoryIndex
+from second_brain.vault import MarkdownVault
+
+
+def _make_index(tmp_path: Path) -> MemoryIndex:
+    vault = MarkdownVault(tmp_path / "vault")
+    return MemoryIndex(vault=vault, db_path=tmp_path / "data" / "brain.db", min_score=0.10)
+
+
+def test_turkish_query_matches_english_memory_via_keywords(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    idx.remember(
+        title="JWT session revocation with Redis",
+        content="Store revoked JTIs in Redis with TTL matching token expiry.",
+        memory_type="decision",
+        project="shop-api",
+        tags=["auth", "redis"],
+        keywords=["oturum kapatma", "logout", "token iptal", "jwt"],
+    )
+
+    hits = idx.recall("oturum kapatma", project="shop-api")
+    assert len(hits) == 1
+    assert hits[0].title == "JWT session revocation with Redis"
+
+
+def test_project_isolation_prevents_cross_project_leakage(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    idx.remember(
+        title="Alpha billing provider",
+        content="Use Stripe for Alpha billing.",
+        memory_type="decision",
+        project="alpha",
+        keywords=["billing", "fatura", "stripe"],
+    )
+    idx.remember(
+        title="Beta billing provider",
+        content="Use Iyzico for Beta billing.",
+        memory_type="decision",
+        project="beta",
+        keywords=["billing", "fatura", "iyzico"],
+    )
+
+    alpha_hits = idx.recall("billing fatura", project="alpha")
+    assert [h.title for h in alpha_hits] == ["Alpha billing provider"]
+
+
+def test_supersede_hides_old_decision_and_links_new(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    old = idx.remember(
+        title="Use SQLite for queue",
+        content="Initial queue uses SQLite.",
+        memory_type="decision",
+        project="worker",
+        keywords=["queue", "kuyruk", "sqlite"],
+    )
+    new = idx.supersede_memory(
+        old_id=old.id,
+        title="Use Redis Streams for queue",
+        content="Switched queue from SQLite to Redis Streams for concurrency.",
+        keywords=["queue", "kuyruk", "redis"],
+    )
+
+    hits = idx.recall("queue kuyruk", project="worker")
+    assert [h.id for h in hits] == [new.id]
+    assert old.id in hits[0].related_ids
+
+
+def test_private_memories_never_leak_and_abstention_filters_noise(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    idx.remember(
+        title="Secret personal diary",
+        content="Private personal note about salary.",
+        memory_type="note",
+        visibility="private",
+        keywords=["salary", "maas"],
+    )
+    idx.remember(
+        title="Docker build cache tip",
+        content="Enable BuildKit for faster layer caching.",
+        memory_type="pattern",
+        keywords=["docker", "buildkit", "cache"],
+    )
+
+    assert idx.recall("salary maas") == []
+    assert idx.recall("quantum photosynthesis astrophysics") == []
+    assert idx.get_project_context("any-project") == []
+
+
+def test_list_memories_filters_by_type_and_project(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    idx.remember(
+        title="Always use ruff",
+        content="Format with ruff.",
+        memory_type="preference",
+        keywords=["ruff", "format"],
+    )
+    idx.remember(
+        title="API uses FastAPI",
+        content="Use FastAPI for REST.",
+        memory_type="decision",
+        project="backend",
+        keywords=["fastapi", "api"],
+    )
+    idx.remember(
+        title="Hidden private note",
+        content="Secret.",
+        memory_type="preference",
+        visibility="private",
+        keywords=["secret"],
+    )
+
+    prefs = idx.list_memories(memory_type="preference")
+    assert [p.title for p in prefs] == ["Always use ruff"]
+
+    backend_items = idx.list_memories(project="backend")
+    assert [b.title for b in backend_items] == ["API uses FastAPI"]
+
+
+def test_update_memory_and_auto_sync_on_manual_markdown_edit(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    rec = idx.remember(
+        title="Cache strategy",
+        content="Use in-memory LRU cache.",
+        memory_type="pattern",
+        keywords=["cache", "lru"],
+    )
+
+    updated = idx.update_memory(
+        rec.id,
+        append_content="Also set TTL to 300 seconds.",
+        keywords=["cache", "lru", "ttl", "onbellek"],
+    )
+    assert "TTL to 300 seconds" in updated.body
+
+    hits = idx.recall("onbellek ttl")
+    assert [h.id for h in hits] == [rec.id]
+
+    # Simulate manual edit in Obsidian without calling sync_vault()
+    md_path = Path(updated.file_path)
+    raw = md_path.read_text(encoding="utf-8")
+    md_path.write_text(raw + "\nObsidian manual addition: memcached fallback.\n", encoding="utf-8")
+
+    manual_hits = idx.recall("memcached fallback")
+    assert [h.id for h in manual_hits] == [rec.id]

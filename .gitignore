@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+dist/
+build/
+*.egg-info/
+
+# Keep personal vault notes out of the public repository
+vault/**/*.md
+!vault/**/.gitkeep
+vault/.git/
+vault/.gitignore
+vault/.obsidian/

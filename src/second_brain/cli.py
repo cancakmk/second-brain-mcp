@@ -1,0 +1,187 @@
+"""CLI entrypoint for Second Brain MCP (`brain serve|reindex|search|doctor|token`)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import secrets
+import sys
+
+import uvicorn
+
+from .backup import init_vault_backup, run_vault_backup
+from .config import Settings
+from .connector import connect_ides
+from .index import MemoryIndex
+from .server import create_asgi_app
+from .skills_loader import load_skills
+from .vault import MarkdownVault
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="brain", description="Second Brain MCP server CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    serve_p = sub.add_parser("serve", help="Start the Streamable HTTP MCP server")
+    serve_p.add_argument("--host", default=None, help="Bind host (overrides BRAIN_HOST)")
+    serve_p.add_argument("--port", type=int, default=None, help="Bind port (overrides BRAIN_PORT)")
+    serve_p.add_argument("--stdio", action="store_true", help="Run over stdio instead of HTTP")
+
+    sub.add_parser("reindex", help="Rebuild/sync SQLite FTS5 index from Markdown vault")
+
+    search_p = sub.add_parser("search", help="Test local recall query from CLI")
+    search_p.add_argument("query", help="Search query")
+    search_p.add_argument("--project", default=None, help="Optional project scope")
+    search_p.add_argument("--limit", type=int, default=5, help="Max results")
+
+    sub.add_parser("doctor", help="Check vault, SQLite FTS5, skills, and auth status")
+    sub.add_parser("token", help="Generate a secure random Bearer token")
+
+    conn_p = sub.add_parser(
+        "connect",
+        help="Connect Antigravity, VS Code, and OpenCode (MCP + always-on global rules)",
+    )
+    conn_p.add_argument("--mode", choices=["stdio", "http"], default="stdio", help="Transport mode")
+    conn_p.add_argument("--url", default="", help="Remote MCP URL (required for --mode http)")
+    conn_p.add_argument("--token", default="", help="Bearer token (required for --mode http)")
+    conn_p.add_argument(
+        "--ides",
+        default="antigravity,vscode,opencode",
+        help="Comma-separated IDEs (antigravity,vscode,opencode)",
+    )
+    conn_p.add_argument("--dry-run", action="store_true", help="Preview changes without writing files")
+    conn_p.add_argument("--no-rules", action="store_true", help="Skip always-on global rules")
+    conn_p.add_argument("--no-skills", action="store_true", help="Skip local SKILL.md wrappers")
+
+    bak_p = sub.add_parser("backup", help="Commit and push private vault Markdown notes to Git")
+    bak_p.add_argument(
+        "--init",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="REMOTE_URL",
+        help="Initialize Git backup inside vault/ (optionally setting origin remote)",
+    )
+    bak_p.add_argument("--no-push", action="store_true", help="Commit locally without pushing")
+
+    args = parser.parse_args(argv)
+    settings = Settings.from_env()
+
+    if args.command == "token":
+        print(secrets.token_hex(32))
+        return 0
+
+    if args.command == "connect":
+        if args.mode == "http" and (not args.url or not args.token):
+            print("ERROR: --url and --token are required with --mode http", file=sys.stderr)
+            return 2
+        ide_list = [i.strip() for i in args.ides.split(",") if i.strip()]
+        actions = connect_ides(
+            settings,
+            mode=args.mode,
+            url=args.url,
+            token=args.token,
+            ides=ide_list,
+            install_rules=not args.no_rules,
+            install_skills=not args.no_skills,
+            dry_run=args.dry_run,
+        )
+        for act in actions:
+            print(f"- {act}")
+        print("\nNext steps:")
+        print("1. Open a NEW session in Antigravity / OpenCode (or Reload Window in VS Code).")
+        print("2. In VS Code Chat, switch to Agent mode so MCP tools are active.")
+        return 0
+
+    if args.command == "backup":
+        if args.init is not None:
+            info = init_vault_backup(settings.vault_dir, remote_url=args.init)
+            print(json.dumps(info, indent=2, ensure_ascii=False))
+            return 0
+        res = run_vault_backup(settings.vault_dir, push=not args.no_push)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("status") in ("ok", "clean") else 1
+
+    if args.command == "doctor":
+        vault = MarkdownVault(settings.vault_dir)
+        index = MemoryIndex(vault=vault, db_path=settings.db_path, min_score=settings.min_score)
+        sync_info = index.sync_vault()
+        skills = load_skills(settings.skills_dir)
+        report = {
+            "status": "ok",
+            "vault_dir": str(settings.vault_dir),
+            "db_path": str(settings.db_path),
+            "skills_dir": str(settings.skills_dir),
+            "auth_token_configured": bool(settings.auth_token),
+            "embedding_provider": settings.embedding_provider,
+            "memories": sync_info,
+            "skills": [s.name for s in skills],
+        }
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.command == "reindex":
+        vault = MarkdownVault(settings.vault_dir)
+        index = MemoryIndex(vault=vault, db_path=settings.db_path, min_score=settings.min_score)
+        info = index.sync_vault()
+        print(json.dumps(info, indent=2))
+        return 0
+
+    if args.command == "search":
+        vault = MarkdownVault(settings.vault_dir)
+        index = MemoryIndex(vault=vault, db_path=settings.db_path, min_score=settings.min_score)
+        index.sync_vault()
+        hits = index.recall(query=args.query, project=args.project, limit=args.limit)
+        print(
+            json.dumps(
+                [
+                    {
+                        "id": h.id,
+                        "title": h.title,
+                        "type": h.memory_type,
+                        "project": h.project,
+                        "score": h.score,
+                        "summary": h.summary,
+                        "related_ids": h.related_ids,
+                    }
+                    for h in hits
+                ],
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    if args.command == "serve":
+        host = args.host or settings.host
+        port = args.port or settings.port
+        if args.host or args.port:
+            settings = Settings(
+                vault_dir=settings.vault_dir,
+                db_path=settings.db_path,
+                skills_dir=settings.skills_dir,
+                host=host,
+                port=port,
+                auth_token=settings.auth_token,
+                embedding_provider=settings.embedding_provider,
+                min_score=settings.min_score,
+            )
+
+        if not settings.auth_token and host not in ("127.0.0.1", "localhost", "::1"):
+            print(
+                "WARNING: BRAIN_AUTH_TOKEN is empty while binding to a non-loopback host!",
+                file=sys.stderr,
+            )
+
+        app, mcp, _ = create_asgi_app(settings)
+        if args.stdio:
+            mcp.run(transport="stdio")
+        else:
+            uvicorn.run(app, host=host, port=port, log_level="info")
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

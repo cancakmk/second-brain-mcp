@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "second-brain": {
+      "type": "stdio",
+      "command": "/path/to/second-brain/.venv/bin/brain",
+      "args": ["serve", "--stdio"],
+      "tools": ["*"],
+      "env": {
+        "BRAIN_VAULT_DIR": "/path/to/second-brain/vault",
+        "BRAIN_DB_PATH": "/path/to/second-brain/data/brain.db",
+        "BRAIN_SKILLS_DIR": "/path/to/second-brain/skills"
+      }
+    }
+  }
+}

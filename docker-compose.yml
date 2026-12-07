@@ -1,0 +1,13 @@
+services:
+  second-brain:
+    build: .
+    container_name: second-brain
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${BRAIN_PORT:-8765}:8765"
+    volumes:
+      - ./vault:/data/vault
+      - ./skills:/app/skills
+      - ./data:/data/db

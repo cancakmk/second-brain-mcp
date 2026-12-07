@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "second-brain": {
+      "command": "/path/to/second-brain/.venv/bin/brain",
+      "args": ["serve", "--stdio"],
+      "env": {
+        "BRAIN_VAULT_DIR": "/path/to/second-brain/vault",
+        "BRAIN_DB_PATH": "/path/to/second-brain/data/brain.db",
+        "BRAIN_SKILLS_DIR": "/path/to/second-brain/skills"
+      },
+      "tools": {
+        "get_project_context": { "eager": true },
+        "recall": { "eager": true },
+        "read_memory": { "eager": true },
+        "remember": { "eager": true }
+      }
+    }
+  }
+}
