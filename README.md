@@ -161,6 +161,17 @@ To share one central brain across multiple machines:
 
 ---
 
+## Security
+
+- **Parameterized SQL & FTS5 Sanitization:** All database queries use bound parameters and FTS5 operator stripping (`build_fts_query`).
+- **Safe YAML & Atomic Writes:** Frontmatter uses `yaml.safe_load`; writes use temp files + `os.replace`.
+- **Credential Rejection:** `remember`, `update_memory`, and `supersede_memory` automatically reject common secrets (API keys, GitHub/Slack/Bearer tokens, PEM private keys) before writing to disk.
+- **Private Memory Isolation:** Notes marked `visibility: private` are excluded from `recall`, `list_memories`, `get_project_context`, `read_memory`, `update_memory`, `supersede_memory`, and `forget_memory`.
+- **Input Bounds:** Enforced caps on title (500 chars), summary (1,000 chars), and note body (100 KB).
+- **Fail-Closed Remote HTTP & DNS Rebinding Protection:** Binding HTTP to a non-loopback host refuses to start without `BRAIN_AUTH_TOKEN` (validated via `hmac.compare_digest`); loopback HTTP enforces DNS rebinding protection.
+
+---
+
 ## License
 
 [MIT](LICENSE)

@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 from .config import Settings
 from .index import MemoryIndex
 from .models import VALID_MEMORY_TYPES, MemoryType, Visibility
+from .security import detect_secret, validate_memory_input
 from .skills_extension import SkillsExtension
 from .skills_loader import load_skills
 from .vault import MarkdownVault
@@ -125,6 +126,23 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         visibility: str = "shared",
     ) -> dict[str, Any]:
         """Save a new memory (decision, bugfix, pattern, preference, project, note) to Markdown & index."""
+        size_err = validate_memory_input(
+            title=title,
+            content=content,
+            summary=summary,
+            tags=tags,
+            keywords=keywords,
+            links=links,
+        )
+        if size_err:
+            return {"saved": False, "error": size_err}
+        secret_kind = detect_secret(title, summary, content)
+        if secret_kind:
+            return {
+                "saved": False,
+                "error": f"Refused to save: detected potential {secret_kind}. Never store credentials.",
+            }
+
         mtype: MemoryType = memory_type if memory_type in VALID_MEMORY_TYPES else "note"  # type: ignore[assignment]
         vis: Visibility = visibility if visibility in ("shared", "private") else "shared"  # type: ignore[assignment]
         rec = index.remember(
@@ -143,7 +161,6 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
             "id": rec.id,
             "type": rec.memory_type,
             "project": rec.project,
-            "file_path": rec.file_path,
         }
 
     @mcp.tool()
@@ -179,6 +196,28 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         links: list[str] | None = None,
     ) -> dict[str, Any]:
         """Update an existing memory in-place (metadata, body, or append_content)."""
+        existing = index.read_memory(memory_id)
+        if existing is None or existing.visibility == "private":
+            return {"updated": False, "error": f"Memory not found: {memory_id}"}
+
+        size_err = validate_memory_input(
+            title=title,
+            content=content,
+            append_content=append_content,
+            summary=summary,
+            tags=tags,
+            keywords=keywords,
+            links=links,
+        )
+        if size_err:
+            return {"updated": False, "error": size_err}
+        secret_kind = detect_secret(title, summary, content, append_content)
+        if secret_kind:
+            return {
+                "updated": False,
+                "error": f"Refused to update: detected potential {secret_kind}. Never store credentials.",
+            }
+
         try:
             rec = index.update_memory(
                 memory_id=memory_id,
@@ -196,7 +235,6 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
             "updated": True,
             "id": rec.id,
             "updated_at": rec.updated_at,
-            "file_path": rec.file_path,
         }
 
     @mcp.tool()
@@ -209,6 +247,26 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         keywords: list[str] | None = None,
     ) -> dict[str, Any]:
         """Replace an outdated memory with a new one and mark the old memory as superseded."""
+        existing = index.read_memory(old_id)
+        if existing is None or existing.visibility == "private":
+            return {"saved": False, "error": f"Memory not found: {old_id}"}
+
+        size_err = validate_memory_input(
+            title=title,
+            content=content,
+            summary=summary,
+            tags=tags,
+            keywords=keywords,
+        )
+        if size_err:
+            return {"saved": False, "error": size_err}
+        secret_kind = detect_secret(title, summary, content)
+        if secret_kind:
+            return {
+                "saved": False,
+                "error": f"Refused to save: detected potential {secret_kind}. Never store credentials.",
+            }
+
         try:
             new_rec = index.supersede_memory(
                 old_id=old_id,
@@ -230,6 +288,9 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
     @mcp.tool()
     def forget_memory(memory_id: str, reason: str = "") -> dict[str, Any]:
         """Safely archive a memory so it no longer appears in recall or project context."""
+        existing = index.read_memory(memory_id)
+        if existing is None or existing.visibility == "private":
+            return {"archived": False, "error": f"Memory not found: {memory_id}"}
         try:
             rec = index.forget_memory(memory_id=memory_id, reason=reason)
         except ValueError as exc:
@@ -328,9 +389,19 @@ class BearerHealthASGI:
 def create_asgi_app(settings: Settings) -> tuple[BearerHealthASGI, MCPServer, MemoryIndex]:
     """Create the full ASGI app ready for uvicorn or httpx.ASGITransport testing."""
     mcp, index = create_mcp_server(settings)
+    is_loopback = settings.host in ("127.0.0.1", "localhost", "::1")
+    if is_loopback:
+        transport_sec = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "testserver", "testserver:*"],
+            allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
+        )
+    else:
+        transport_sec = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+
     inner = mcp.streamable_http_app(
         streamable_http_path="/mcp",
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+        transport_security=transport_sec,
         host=settings.host,
     )
     app = BearerHealthASGI(inner_app=inner, settings=settings, index=index)

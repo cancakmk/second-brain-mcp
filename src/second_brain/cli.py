@@ -27,6 +27,11 @@ def main(argv: list[str] | None = None) -> int:
     serve_p.add_argument("--host", default=None, help="Bind host (overrides BRAIN_HOST)")
     serve_p.add_argument("--port", type=int, default=None, help="Bind port (overrides BRAIN_PORT)")
     serve_p.add_argument("--stdio", action="store_true", help="Run over stdio instead of HTTP")
+    serve_p.add_argument(
+        "--allow-insecure-no-auth",
+        action="store_true",
+        help="Allow binding HTTP to a non-loopback host without BRAIN_AUTH_TOKEN",
+    )
 
     sub.add_parser("reindex", help="Rebuild/sync SQLite FTS5 index from Markdown vault")
 
@@ -184,11 +189,18 @@ def main(argv: list[str] | None = None) -> int:
                 min_score=settings.min_score,
             )
 
-        if not settings.auth_token and host not in ("127.0.0.1", "localhost", "::1"):
+        if (
+            not args.stdio
+            and not settings.auth_token
+            and host not in ("127.0.0.1", "localhost", "::1")
+            and not args.allow_insecure_no_auth
+        ):
             print(
-                "WARNING: BRAIN_AUTH_TOKEN is empty while binding to a non-loopback host!",
+                "ERROR: BRAIN_AUTH_TOKEN is required when binding HTTP to a non-loopback host. "
+                "Generate one with `brain token` or pass --allow-insecure-no-auth.",
                 file=sys.stderr,
             )
+            return 2
 
         app, mcp, _ = create_asgi_app(settings)
         if args.stdio:
