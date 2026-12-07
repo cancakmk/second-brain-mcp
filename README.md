@@ -199,31 +199,45 @@ Run any command with `uv run brain <command>` (or `.venv/bin/brain` / `.venv\Scr
 | Command | Flags / Options | Description |
 | :--- | :--- | :--- |
 | `brain serve` | `--stdio`, `--host`, `--port` | Start the MCP server (`stdio` for local IDEs, or Streamable HTTP `/mcp` for remote) |
-| `brain connect` | `--mode {stdio,http}`, `--url`, `--token`, `--ides {auto,all,...}`, `--dry-run`, `--no-rules`, `--no-skills` | Connect detected IDEs with MCP entries and always-on rules |
-| `brain doctor` | `--smoke` | Check vault, SQLite FTS5, skills, and optionally run an isolated end-to-end stdio MCP test |
+| `brain connect` | `--mode {stdio,http}`, `--url`, `--token`, `--ides {auto,all,...}`, `--vault-dir PATH`, `--dry-run`, `--no-rules`, `--no-skills` | Connect detected IDEs with MCP entries and always-on rules |
+| `brain doctor` | `--smoke` | Check vault, SQLite FTS5, hygiene, skills, and optionally run an isolated end-to-end stdio MCP test |
 | `brain reindex` | — | Rebuild/sync the SQLite FTS5 index from `vault/` Markdown files |
 | `brain search <query>` | `--project`, `--limit` | Test a `recall` query directly from the terminal |
-| `brain backup` | `--init [REMOTE_URL]`, `--no-push` | Commit and push `vault/` Markdown notes to your private Git repo |
+| `brain backup` | `--init [REMOTE_URL]`, `--no-push` | Commit and push `vault/` Markdown notes to any private Git repo |
+| `brain sync` | `--no-pull`, `--no-push` | Two-way Git sync (`commit` → `pull --rebase` → `push` → `reindex`) across multiple devices |
 | `brain prune` | `--older-than N`, `--apply` | Move old `archived`/`superseded` notes to `vault/.archive/` (dry-run by default) |
 | `brain token` | — | Generate a secure random Bearer token for remote HTTP mode |
 
 ---
 
-## Private Vault Backup (Git)
+## Multi-Device Sync & Backup (Cloud Drive / Syncthing / Any Git)
 
-The repository's `.gitignore` excludes `vault/**/*.md` and `.env` so your personal notes and settings are never pushed to a public repo. To back up your `vault/` to your own **private** Git repository, set `BRAIN_BACKUP_REPO` in `.env` (or pass `--init`):
+Because `vault/**/*.md` is plain Markdown and `data/brain.db` is a local derived index, you can sync your Second Brain across multiple computers in two easy ways:
+
+### Option 1: Cloud Drive or Syncthing (OneDrive, Google Drive, Dropbox, iCloud, Syncthing)
+Point `BRAIN_VAULT_DIR` at a synced folder while keeping `brain.db` strictly on each device's local disk:
 
 ```bash
-# Option A: Store your private backup repo in .env (recommended)
-echo "BRAIN_BACKUP_REPO=git@github.com:<your-username>/second-brain-vault.git" >> .env
-uv run brain backup
-
-# Option B: Initialize explicitly via CLI
-uv run brain backup --init git@github.com:<your-username>/second-brain-vault.git
-uv run brain backup
+uv run brain connect --vault-dir ~/OneDrive/SecondBrain/vault
 ```
 
-You can schedule `brain backup` to run automatically via **Windows Task Scheduler** or **cron** (`0 */6 * * * cd ~/second-brain-mcp && uv run brain backup`).
+When another device adds or edits a `.md` file in that folder, Second Brain automatically detects and indexes it on the next query. *(Never put `brain.db` inside a cloud-synced folder.)*
+
+### Option 2: Any Private Git Provider (GitHub, GitLab, Gitea, Forgejo, Bitbucket)
+The repository's `.gitignore` excludes `vault/**/*.md` and `.env` so your personal notes and settings are never pushed to a public repo. Set `BRAIN_BACKUP_REPO` in `.env` to any private Git URL:
+
+```bash
+# 1. Configure your private Git repo (GitHub, GitLab, Gitea, Bitbucket, SSH, etc.)
+echo "BRAIN_BACKUP_REPO=git@gitlab.com:<your-username>/second-brain-vault.git" >> .env
+
+# 2. One-way backup (commit + push)
+uv run brain backup
+
+# 3. Two-way multi-device sync (commit + pull --rebase + push + reindex)
+uv run brain sync
+```
+
+You can schedule `brain sync` or `brain backup` via **Windows Task Scheduler** or **cron** (`0 */6 * * * cd ~/second-brain-mcp && uv run brain sync`).
 
 ---
 

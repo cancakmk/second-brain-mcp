@@ -6,10 +6,11 @@ import argparse
 import json
 import secrets
 import sys
+from pathlib import Path
 
 import uvicorn
 
-from .backup import init_vault_backup, run_vault_backup
+from .backup import init_vault_backup, run_vault_backup, sync_vault_git
 from .config import Settings
 from .connector import connect_ides
 from .index import MemoryIndex
@@ -63,6 +64,11 @@ def main(argv: list[str] | None = None) -> int:
     conn_p.add_argument("--dry-run", action="store_true", help="Preview changes without writing files")
     conn_p.add_argument("--no-rules", action="store_true", help="Skip always-on global rules")
     conn_p.add_argument("--no-skills", action="store_true", help="Skip local SKILL.md wrappers")
+    conn_p.add_argument(
+        "--vault-dir",
+        default="",
+        help="Use a custom shared vault directory (OneDrive, Google Drive, iCloud, Syncthing); brain.db stays local",
+    )
 
     bak_p = sub.add_parser("backup", help="Commit and push private vault Markdown notes to Git")
     bak_p.add_argument(
@@ -74,6 +80,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Initialize Git backup inside vault/ (optionally setting origin remote)",
     )
     bak_p.add_argument("--no-push", action="store_true", help="Commit locally without pushing")
+
+    sync_p = sub.add_parser(
+        "sync",
+        help="Two-way Git sync (commit -> pull --rebase -> push -> reindex) for multi-device vaults",
+    )
+    sync_p.add_argument("--no-pull", action="store_true", help="Skip git pull --rebase")
+    sync_p.add_argument("--no-push", action="store_true", help="Skip git push")
 
     prune_p = sub.add_parser(
         "prune",
@@ -102,9 +115,25 @@ def main(argv: list[str] | None = None) -> int:
         if args.mode == "http" and (not args.url or not args.token):
             print("ERROR: --url and --token are required with --mode http", file=sys.stderr)
             return 2
+        connect_settings = settings
+        if args.vault_dir:
+            custom_vault = Path(args.vault_dir).expanduser().resolve()
+            if not args.dry_run:
+                MarkdownVault(custom_vault).ensure_dirs()
+            connect_settings = Settings(
+                vault_dir=custom_vault,
+                db_path=settings.db_path,
+                skills_dir=settings.skills_dir,
+                host=settings.host,
+                port=settings.port,
+                auth_token=settings.auth_token,
+                embedding_provider=settings.embedding_provider,
+                min_score=settings.min_score,
+                backup_repo=settings.backup_repo,
+            )
         ide_list = [i.strip() for i in args.ides.split(",") if i.strip()]
         actions = connect_ides(
-            settings,
+            connect_settings,
             mode=args.mode,
             url=args.url,
             token=args.token,
@@ -129,6 +158,21 @@ def main(argv: list[str] | None = None) -> int:
         if settings.backup_repo and not (settings.vault_dir / ".git").exists():
             init_vault_backup(settings.vault_dir, remote_url=settings.backup_repo)
         res = run_vault_backup(settings.vault_dir, push=not args.no_push)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("status") in ("ok", "clean") else 1
+
+    if args.command == "sync":
+        if settings.backup_repo and not (settings.vault_dir / ".git").exists():
+            init_vault_backup(settings.vault_dir, remote_url=settings.backup_repo)
+        res = sync_vault_git(
+            settings.vault_dir,
+            pull=not args.no_pull,
+            push=not args.no_push,
+        )
+        if res.get("status") in ("ok", "clean"):
+            vault = MarkdownVault(settings.vault_dir)
+            index = MemoryIndex(vault=vault, db_path=settings.db_path, min_score=settings.min_score)
+            res["reindex"] = index.sync_vault()
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res.get("status") in ("ok", "clean") else 1
 
