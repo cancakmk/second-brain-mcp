@@ -109,6 +109,22 @@ The server speaks standard **MCP (JSON-RPC 2.0)** over **`stdio`** and **`Stream
 
 ---
 
+## CLI Commands (`brain`)
+
+Run any command with `uv run brain <command>` (or `.venv/bin/brain` / `.venv\Scripts\brain.exe`):
+
+| Command | Flags / Options | Description |
+| :--- | :--- | :--- |
+| `brain serve` | `--stdio`, `--host`, `--port` | Start the MCP server (`stdio` for local IDEs, or Streamable HTTP `/mcp` for remote) |
+| `brain connect` | `--mode {stdio,http}`, `--url`, `--token`, `--ides {auto,all,...}`, `--dry-run`, `--no-rules`, `--no-skills` | Connect detected IDEs with MCP entries and always-on rules |
+| `brain doctor` | — | Check vault, SQLite FTS5, bundled skills, and auth configuration |
+| `brain reindex` | — | Rebuild/sync the SQLite FTS5 index from `vault/` Markdown files |
+| `brain search <query>` | `--project`, `--limit` | Test a `recall` query directly from the terminal |
+| `brain backup` | `--init [REMOTE_URL]`, `--no-push` | Commit and push `vault/` Markdown notes to your private Git repo |
+| `brain token` | — | Generate a secure random Bearer token for remote HTTP mode |
+
+---
+
 ## Private Vault Backup (Git)
 
 The repository's `.gitignore` excludes `vault/**/*.md` so your personal notes are never pushed to a public repo. To back up your `vault/` to your own **private** Git repository:
