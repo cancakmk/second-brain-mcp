@@ -46,6 +46,9 @@ _CJK_CHAR_RE = re.compile(r"([\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff])")
 _NON_WORD_RE = re.compile(r"[^\w\s]+|_+", re.UNICODE)
 _SLUG_SEP_RE = re.compile(r"[^a-z0-9]+")
 _MULTI_SPACE_RE = re.compile(r"\s+")
+_TAG_SEP_RE = re.compile(r"[\s_]+")
+_TAG_DISALLOWED_RE = re.compile(r"[^\w.\-]+", re.UNICODE)
+_MULTI_HYPHEN_RE = re.compile(r"-+")
 _FTS_RESERVED = {"and", "or", "not", "near"}
 
 
@@ -105,3 +108,40 @@ def build_fts_query(query: str) -> tuple[str, list[str]]:
         return "", []
     expr = " OR ".join(f'"{tok}"*' for tok in tokens)
     return expr, tokens
+
+
+def extract_words(normalized_text: str) -> set[str]:
+    """Split normalized text on non-word/whitespace boundaries into a word set."""
+    if not normalized_text:
+        return set()
+    return {w for w in _NON_WORD_RE.sub(" ", normalized_text).split() if w}
+
+
+def has_word_prefix(words: set[str], token: str) -> bool:
+    """Return True if any word in `words` starts with `token` (matching FTS5 prefix semantics)."""
+    return any(w.startswith(token) for w in words)
+
+
+def normalize_tag(tag: str) -> str:
+    """Normalize a tag to lowercase kebab-case preserving Unicode letters, digits, dots, and hyphens."""
+    if not tag:
+        return ""
+    cleaned = tag.strip().replace("İ", "i").lower()
+    cleaned = _TAG_SEP_RE.sub("-", cleaned)
+    cleaned = _TAG_DISALLOWED_RE.sub("", cleaned)
+    cleaned = _MULTI_HYPHEN_RE.sub("-", cleaned).strip("-")
+    return cleaned
+
+
+def normalize_tags(tags: list[str] | None) -> list[str]:
+    """Normalize and deduplicate tags while preserving first-seen order."""
+    if not tags:
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in tags:
+        norm = normalize_tag(str(raw))
+        if norm and norm not in seen:
+            seen.add(norm)
+            result.append(norm)
+    return result

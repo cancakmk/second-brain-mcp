@@ -11,8 +11,10 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from .models import (
+    VALID_MEMORY_TYPES,
     Embedder,
     MemoryRecord,
     MemorySummary,
@@ -21,7 +23,14 @@ from .models import (
     SearchResult,
     Visibility,
 )
-from .text_utils import build_fts_query, normalize_text
+from .text_utils import (
+    build_fts_query,
+    extract_words,
+    has_word_prefix,
+    normalize_tag,
+    normalize_tags,
+    normalize_text,
+)
 from .vault import MarkdownVault
 
 
@@ -297,7 +306,7 @@ class MemoryIndex:
             status="active",
             supersedes=supersedes,
             visibility=visibility,
-            tags=[t.strip() for t in (tags or []) if t.strip()],
+            tags=normalize_tags(tags),
             keywords=[k.strip() for k in (keywords or []) if k.strip()],
             links=[l.strip() for l in (links or []) if l.strip()],
         )
@@ -328,17 +337,24 @@ class MemoryIndex:
         content: str | None = None,
         append_content: str | None = None,
         summary: str | None = None,
+        memory_type: str | None = None,
+        project: str | None = None,
         tags: list[str] | None = None,
         keywords: list[str] | None = None,
         links: list[str] | None = None,
     ) -> MemoryRecord:
         """Update an existing non-archived memory in-place in Markdown and SQLite."""
+        if memory_type is not None and memory_type not in VALID_MEMORY_TYPES:
+            raise ValueError(
+                f"Invalid memory_type '{memory_type}'. Valid: {', '.join(VALID_MEMORY_TYPES)}"
+            )
         rec = self.read_memory(memory_id)
         if rec is None:
             raise ValueError(f"Memory not found: {memory_id}")
         if rec.status == "archived":
             raise ValueError(f"Cannot update archived memory: {memory_id}")
 
+        old_path = Path(rec.file_path) if rec.file_path else None
         if title is not None and title.strip():
             rec.title = title.strip()
         if content is not None:
@@ -347,14 +363,22 @@ class MemoryIndex:
             rec.body = f"{rec.body}\n\n{append_content.strip()}".strip()
         if summary is not None:
             rec.summary = summary.strip()
+        if memory_type is not None and memory_type != rec.memory_type:
+            rec.memory_type = memory_type  # type: ignore[assignment]
+            rec.file_path = str(self.vault.path_for(rec.memory_type, rec.id))
+        if project is not None:
+            rec.project = project.strip() or None
         if tags is not None:
-            rec.tags = [t.strip() for t in tags if t.strip()]
+            rec.tags = normalize_tags(tags)
         if keywords is not None:
             rec.keywords = [k.strip() for k in keywords if k.strip()]
         if links is not None:
             rec.links = [l.strip() for l in links if l.strip()]
 
         saved = self.vault.save_record(rec)
+        new_path = Path(saved.file_path)
+        if old_path is not None and old_path != new_path and old_path.exists():
+            old_path.unlink(missing_ok=True)
         with self._lock, self._conn:
             self._upsert_in_tx(self._conn, saved)
         self._last_vault_sig = self._vault_signature()
@@ -475,22 +499,23 @@ class MemoryIndex:
                 WHERE status = 'active'
                   AND visibility != 'private'
                   AND (
-                    project = ?
+                    project = :project
                     OR (project IS NULL AND memory_type = 'preference')
                   )
                 ORDER BY
-                  CASE WHEN project = ? THEN 0 ELSE 1 END,
-                  CASE memory_type
-                    WHEN 'project' THEN 0
-                    WHEN 'decision' THEN 1
-                    WHEN 'pattern' THEN 2
-                    WHEN 'preference' THEN 3
-                    ELSE 4
+                  CASE
+                    WHEN project = :project AND memory_type = 'project' THEN 0
+                    WHEN project = :project AND memory_type = 'decision' THEN 1
+                    WHEN project = :project AND memory_type = 'pattern' THEN 2
+                    WHEN project IS NULL AND memory_type = 'preference' THEN 3
+                    WHEN project = :project AND memory_type = 'preference' THEN 4
+                    WHEN project = :project AND memory_type IN ('bugfix', 'note') THEN 5
+                    ELSE 6
                   END,
                   updated_at DESC
-                LIMIT ?
+                LIMIT :limit
                 """,
-                (project, project, limit),
+                {"project": project, "limit": limit},
             ).fetchall()
 
         return [
@@ -578,7 +603,11 @@ class MemoryIndex:
         params.append(max(limit * 5, 25))
 
         now = datetime.now(timezone.utc)
-        required_tags = {normalize_text(t) for t in (tags or []) if t.strip()}
+        required_tags = {
+            normalize_text(normalize_tag(t))
+            for t in (tags or [])
+            if normalize_tag(t)
+        }
         scored: list[SearchResult] = []
 
         with self._lock:
@@ -586,25 +615,29 @@ class MemoryIndex:
             for row in rows:
                 row_tags = json.loads(row["tags_json"])
                 if required_tags:
-                    norm_row_tags = {normalize_text(t) for t in row_tags}
+                    norm_row_tags = {
+                        normalize_text(normalize_tag(t))
+                        for t in row_tags
+                        if normalize_tag(t)
+                    }
                     if not required_tags.issubset(norm_row_tags):
                         continue
 
                 bm25_pos = max(0.0, -float(row["raw_bm25"]))
-                norm_title = row["fts_title"]
-                norm_tags_kw = f"{row['fts_tags']} {row['fts_keywords']}"
-                norm_summary = row["fts_summary"]
-                norm_body = row["fts_body"]
-                haystack = f"{norm_title} {norm_tags_kw} {norm_summary} {norm_body}"
+                title_words = extract_words(row["fts_title"])
+                tags_kw_words = extract_words(f"{row['fts_tags']} {row['fts_keywords']}")
+                summary_words = extract_words(row["fts_summary"])
+                body_words = extract_words(row["fts_body"])
+                all_words = title_words | tags_kw_words | summary_words | body_words
 
-                matched_tokens = sum(1 for tok in tokens if tok in haystack)
+                matched_tokens = sum(1 for tok in tokens if has_word_prefix(all_words, tok))
                 coverage = matched_tokens / len(tokens)
                 field_hits = sum(
                     max(
-                        1.00 * (tok in norm_title),
-                        0.80 * (tok in norm_tags_kw),
-                        0.60 * (tok in norm_summary),
-                        0.35 * (tok in norm_body),
+                        1.00 * has_word_prefix(title_words, tok),
+                        0.80 * has_word_prefix(tags_kw_words, tok),
+                        0.60 * has_word_prefix(summary_words, tok),
+                        0.35 * has_word_prefix(body_words, tok),
                     )
                     for tok in tokens
                 ) / len(tokens)
@@ -722,6 +755,87 @@ class MemoryIndex:
         sized.sort(key=lambda item: int(item["bytes"]), reverse=True)
         return {
             "counts": by_status,
+            "total_bytes": total_bytes,
+            "largest_files": sized[:5],
+        }
+
+    def brain_health(self) -> dict[str, Any]:
+        """Return comprehensive read-only vault health metrics (excluding private memories)."""
+        self.maybe_sync_vault()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, memory_type, project, status, summary, tags_json, file_path
+                FROM memories
+                WHERE visibility != 'private'
+                ORDER BY id ASC
+                """
+            ).fetchall()
+            broken_rows = self._conn.execute(
+                """
+                SELECT l.source_id, l.target_id
+                FROM memory_links l
+                JOIN memories src ON src.id = l.source_id
+                LEFT JOIN memories tgt ON tgt.id = l.target_id
+                WHERE src.status = 'active'
+                  AND src.visibility != 'private'
+                  AND (
+                    tgt.id IS NULL
+                    OR tgt.status != 'active'
+                    OR tgt.visibility = 'private'
+                  )
+                ORDER BY l.source_id ASC, l.target_id ASC
+                LIMIT 20
+                """
+            ).fetchall()
+
+        counts_by_status: dict[str, int] = {"active": 0, "superseded": 0, "archived": 0}
+        counts_by_type: dict[str, int] = {}
+        counts_by_project: dict[str, int] = {}
+        missing_summary_ids: list[str] = []
+        untagged_ids: list[str] = []
+        sized: list[dict[str, Any]] = []
+        total_bytes = 0
+
+        for row in rows:
+            st_key = str(row["status"])
+            counts_by_status[st_key] = counts_by_status.get(st_key, 0) + 1
+
+            fp = Path(row["file_path"])
+            try:
+                fsize = fp.stat().st_size
+            except OSError:
+                fsize = 0
+            total_bytes += fsize
+            sized.append({"id": row["id"], "status": st_key, "bytes": fsize})
+
+            if st_key == "active":
+                mtype = str(row["memory_type"])
+                counts_by_type[mtype] = counts_by_type.get(mtype, 0) + 1
+
+                proj_key = str(row["project"]).strip() if row["project"] else "global"
+                counts_by_project[proj_key] = counts_by_project.get(proj_key, 0) + 1
+
+                if not str(row["summary"] or "").strip():
+                    missing_summary_ids.append(row["id"])
+
+                tags_list = json.loads(row["tags_json"])
+                if not tags_list:
+                    untagged_ids.append(row["id"])
+
+        sized.sort(key=lambda item: int(item["bytes"]), reverse=True)
+        broken_links = [
+            {"source_id": str(r["source_id"]), "target_id": str(r["target_id"])}
+            for r in broken_rows
+        ]
+
+        return {
+            "counts_by_status": counts_by_status,
+            "counts_by_type": counts_by_type,
+            "counts_by_project": counts_by_project,
+            "missing_summary_ids": missing_summary_ids,
+            "untagged_ids": untagged_ids,
+            "broken_links": broken_links,
             "total_bytes": total_bytes,
             "largest_files": sized[:5],
         }

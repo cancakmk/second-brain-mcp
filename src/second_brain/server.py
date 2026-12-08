@@ -27,9 +27,9 @@ You are connected to the user's central Second Brain (Markdown + FTS5).
 2. Use `list_memories(project, memory_type)` to browse recent memories or all preferences.
 3. Call `read_memory(memory_id)` to inspect full details of relevant hits.
 4. Keep every note short and atomic (10-30 lines). Never dump raw logs, full source files, or chat transcripts.
-5. Save important architectural decisions, non-obvious bugfixes, reusable patterns, and user preferences with `remember(...)`.
-   Always include 5-8 multilingual `keywords` (in the user's language + English synonyms) so searches work seamlessly across languages.
-6. Use `update_memory(memory_id, ...)` to refine/append to an existing note, and `supersede_memory(old_id, ...)` when a new decision replaces an older one (avoid duplicates).
+5. Save important architectural decisions, non-obvious bugfixes, reusable patterns/specs/workflows (`pattern`), and user preferences with `remember(...)`.
+   Use consistent lowercase English kebab-case `tags` alongside 5-8 bilingual `keywords` (in the user's language + English synonyms) so searches work seamlessly across languages.
+6. Use `update_memory(memory_id, ...)` to refine/append/reclassify an existing note, and `supersede_memory(old_id, ...)` when a new decision replaces an older one (avoid duplicates).
 7. Never store secrets, passwords, API keys, or tokens.
 8. For full playbooks, read MCP resources under `skill://second-brain/<name>/SKILL.md`.\
 """
@@ -65,7 +65,7 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
     def get_project_context(
         project: str,
         limit: int = 12,
-        budget_chars: int = 4000,
+        budget_chars: int = 6000,
     ) -> dict[str, Any]:
         """Load active decisions, patterns, project summary, and global preferences within a character budget."""
         items = index.get_project_context(project=project, limit=max(1, min(limit, 30)))
@@ -248,11 +248,19 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         content: str | None = None,
         append_content: str | None = None,
         summary: str | None = None,
+        memory_type: str | None = None,
+        project: str | None = None,
         tags: list[str] | None = None,
         keywords: list[str] | None = None,
         links: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Update an existing memory in-place (metadata, body, or append_content)."""
+        """Update an existing memory in-place (metadata, memory_type, project, body, or append_content)."""
+        if memory_type is not None and memory_type not in VALID_MEMORY_TYPES:
+            return {
+                "updated": False,
+                "error": f"Invalid memory_type '{memory_type}'. Valid: {', '.join(VALID_MEMORY_TYPES)}",
+            }
+
         existing = index.read_memory(memory_id)
         if existing is None or existing.visibility == "private":
             return {"updated": False, "error": f"Memory not found: {memory_id}"}
@@ -286,6 +294,8 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
                 content=content,
                 append_content=append_content,
                 summary=summary,
+                memory_type=memory_type,
+                project=project,
                 tags=tags,
                 keywords=keywords,
                 links=links,
@@ -295,6 +305,8 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         return {
             "updated": True,
             "id": rec.id,
+            "type": rec.memory_type,
+            "project": rec.project,
             "updated_at": rec.updated_at,
         }
 
@@ -357,6 +369,11 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         except ValueError as exc:
             return {"archived": False, "error": str(exc)}
         return {"archived": True, "id": rec.id, "status": rec.status}
+
+    @mcp.tool()
+    def brain_health() -> dict[str, Any]:
+        """Return read-only vault health metrics: counts, missing summaries, untagged notes, broken links, and largest files."""
+        return index.brain_health()
 
     # MCP App UI (SEP-1865): resource + entrypoint tool + app-only data tools
     @mcp.resource(

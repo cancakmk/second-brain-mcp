@@ -109,6 +109,7 @@ def test_health_and_bearer_auth_and_mcp_roundtrip(tmp_path: Path):
             "update_memory",
             "supersede_memory",
             "forget_memory",
+            "brain_health",
         }.issubset(tool_names)
 
         res_resp = client.post(
@@ -364,3 +365,136 @@ def test_health_and_bearer_auth_and_mcp_roundtrip(tmp_path: Path):
         assert ctx_res["count"] >= 1
         assert ctx_res["omitted"] >= 1
         assert "tags" not in ctx_res["memories"][0]
+
+
+def test_mcp_project_context_preferences_update_reclassify_and_brain_health(tmp_path: Path):
+    settings = _make_settings(tmp_path)
+    app, _, _ = create_asgi_app(settings)
+
+    with TestClient(app) as client:
+        headers = {
+            "Authorization": "Bearer super-secret-token",
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+        }
+        init_resp = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2026-07-28",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pytest-mcp-2", "version": "1.0"},
+                },
+            },
+        )
+        assert init_resp.status_code == 200
+        sid = init_resp.headers.get("mcp-session-id")
+        if sid:
+            headers["mcp-session-id"] = sid
+        client.post(
+            "/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+        )
+
+        def call_tool(req_id: int, name: str, arguments: dict) -> dict:
+            resp = client.post(
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "method": "tools/call",
+                    "params": {"name": name, "arguments": arguments},
+                },
+            )
+            assert resp.status_code == 200
+            return json.loads(_parse_mcp_response(resp)["result"]["content"][0]["text"])
+
+        # 1. Global preferences must survive default get_project_context even with 12 large project notes
+        pref = call_tool(
+            10,
+            "remember",
+            {
+                "title": "Global coding style",
+                "content": "Always keep functions focused and tested.",
+                "summary": "Keep functions focused and tested.",
+                "memory_type": "preference",
+                "tags": ["Code_Style"],
+            },
+        )
+        assert pref["saved"] is True
+
+        for i in range(12):
+            r = call_tool(
+                20 + i,
+                "remember",
+                {
+                    "title": f"Heavy roadmap note {i}",
+                    "content": f"Detailed roadmap notes for milestone {i}.",
+                    "summary": f"Summary {i}: " + ("X" * 500),
+                    "memory_type": "note",
+                    "project": "mega",
+                    "tags": ["Roadmap Note"],
+                },
+            )
+            assert r["saved"] is True
+
+        ctx = call_tool(40, "get_project_context", {"project": "mega"})
+        ctx_ids = [m["id"] for m in ctx["memories"]]
+        assert pref["id"] in ctx_ids
+
+        # 2. update_memory supports memory_type & project changes, clearing project, and rejects invalid type
+        note = call_tool(
+            50,
+            "remember",
+            {
+                "title": "Reusable API checklist",
+                "content": "Validate schemas on every boundary.",
+                "memory_type": "note",
+                "project": "mega",
+                "tags": ["API_Checklist"],
+            },
+        )
+        bad_upd = call_tool(
+            51,
+            "update_memory",
+            {"memory_id": note["id"], "memory_type": "not-a-type"},
+        )
+        assert bad_upd["updated"] is False
+        assert "Invalid memory_type" in bad_upd["error"]
+
+        good_upd = call_tool(
+            52,
+            "update_memory",
+            {"memory_id": note["id"], "memory_type": "pattern", "project": "shared-core"},
+        )
+        assert good_upd["updated"] is True
+        assert good_upd["type"] == "pattern"
+        assert good_upd["project"] == "shared-core"
+
+        cleared_upd = call_tool(
+            53,
+            "update_memory",
+            {"memory_id": note["id"], "project": ""},
+        )
+        assert cleared_upd["updated"] is True
+        assert cleared_upd["project"] is None
+
+        # 3. brain_health MCP tool returns expected health fields
+        health = call_tool(60, "brain_health", {})
+        assert health["counts_by_status"]["active"] == 14
+        assert health["counts_by_type"]["preference"] == 1
+        assert health["counts_by_type"]["pattern"] == 1
+        assert health["counts_by_type"]["note"] == 12
+        assert health["counts_by_project"]["global"] == 2
+        assert health["counts_by_project"]["mega"] == 12
+        assert health["missing_summary_ids"] == []
+        assert health["untagged_ids"] == []
+        assert health["broken_links"] == []
+        assert health["total_bytes"] > 0
+        assert len(health["largest_files"]) == 5

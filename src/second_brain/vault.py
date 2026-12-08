@@ -48,6 +48,20 @@ def extract_wikilinks(body: str) -> list[str]:
     return links
 
 
+def _fallback_summary(body: str, max_len: int = 180) -> str:
+    """Derive a clean single-line summary truncated at a word boundary."""
+    collapsed = re.sub(r"\s+", " ", body or "").strip()
+    if len(collapsed) <= max_len:
+        return collapsed
+    cutoff = max(1, max_len - 3)
+    head = collapsed[:cutoff]
+    if cutoff < len(collapsed) and collapsed[cutoff] != " ":
+        last_space = head.rfind(" ")
+        if last_space > 0:
+            head = head[:last_space]
+    return f"{head.rstrip()}..."
+
+
 def _ensure_list(value: Any) -> list[str]:
     if not value:
         return []
@@ -140,6 +154,7 @@ class MarkdownVault:
             if link not in combined_links and link != record.id:
                 combined_links.append(link)
         record.links = combined_links
+        record.summary = record.summary.strip() or _fallback_summary(record.body)
 
         meta: dict[str, Any] = {
             "id": record.id,
@@ -149,7 +164,7 @@ class MarkdownVault:
             "status": record.status,
             "supersedes": record.supersedes,
             "visibility": record.visibility,
-            "summary": record.summary or record.body[:180].replace("\n", " ").strip(),
+            "summary": record.summary,
             "tags": record.tags,
             "keywords": record.keywords,
             "links": record.links,
