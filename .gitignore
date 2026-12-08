@@ -17,3 +17,6 @@ vault/**/*.md
 vault/.git/
 vault/.gitignore
 vault/.obsidian/
+
+# Frontend build dependencies (compiled bundle lives in src/second_brain/assets/explorer.html)
+ui/node_modules/

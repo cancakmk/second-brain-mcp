@@ -99,7 +99,7 @@ def run_stdio_smoke_test(skills_dir: Path, timeout_sec: float = 15.0) -> dict[st
                             "title": "Smoke test preference",
                             "content": "Smoke test verification note.",
                             "memory_type": "preference",
-                            "keywords": ["smoke", "test", "dogrulama", "tercih"],
+                            "keywords": ["smoke", "test", "verification", "preference"],
                         },
                     },
                 }
@@ -113,7 +113,7 @@ def run_stdio_smoke_test(skills_dir: Path, timeout_sec: float = 15.0) -> dict[st
                     "method": "tools/call",
                     "params": {
                         "name": "recall",
-                        "arguments": {"query": "smoke dogrulama"},
+                        "arguments": {"query": "smoke verification"},
                     },
                 }
             )

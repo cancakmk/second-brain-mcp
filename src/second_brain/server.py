@@ -9,6 +9,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import CallToolResult, TextContent
 from starlette.responses import JSONResponse
 
 from .config import Settings
@@ -18,6 +19,7 @@ from .security import detect_secret, validate_memory_input
 from .skills_extension import SkillsExtension
 from .skills_loader import load_skills
 from .vault import MarkdownVault
+from .web_ui import EXPLORER_URI, build_memory_detail, load_explorer_html
 
 SERVER_INSTRUCTIONS = """\
 You are connected to the user's central Second Brain (Markdown + FTS5).
@@ -26,7 +28,7 @@ You are connected to the user's central Second Brain (Markdown + FTS5).
 3. Call `read_memory(memory_id)` to inspect full details of relevant hits.
 4. Keep every note short and atomic (10-30 lines). Never dump raw logs, full source files, or chat transcripts.
 5. Save important architectural decisions, non-obvious bugfixes, reusable patterns, and user preferences with `remember(...)`.
-   Always include 5-8 bilingual Turkish + English `keywords` so searches work across both languages.
+   Always include 5-8 multilingual `keywords` (in the user's language + English synonyms) so searches work seamlessly across languages.
 6. Use `update_memory(memory_id, ...)` to refine/append to an existing note, and `supersede_memory(old_id, ...)` when a new decision replaces an older one (avoid duplicates).
 7. Never store secrets, passwords, API keys, or tokens.
 8. For full playbooks, read MCP resources under `skill://second-brain/<name>/SKILL.md`.\
@@ -55,7 +57,7 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
     mcp = MCPServer(
         name="second-brain",
         instructions=SERVER_INSTRUCTIONS,
-        version="0.1.0",
+        version="0.2.0",
         extensions=[SkillsExtension(settings.skills_dir)],
     )
 
@@ -96,7 +98,7 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         tags: list[str] | None = None,
         limit: int = 5,
     ) -> dict[str, Any]:
-        """Search memories using Turkish-normalized weighted BM25 and 1-hop graph links."""
+        """Search memories using multilingual Unicode-normalized weighted BM25 and 1-hop graph links."""
         if memory_type and memory_type not in VALID_MEMORY_TYPES:
             return {"error": f"Invalid memory_type '{memory_type}'. Valid: {', '.join(VALID_MEMORY_TYPES)}"}
         results = index.recall(
@@ -355,6 +357,93 @@ def create_mcp_server(settings: Settings) -> tuple[MCPServer, MemoryIndex]:
         except ValueError as exc:
             return {"archived": False, "error": str(exc)}
         return {"archived": True, "id": rec.id, "status": rec.status}
+
+    # MCP App UI (SEP-1865): resource + entrypoint tool + app-only data tools
+    @mcp.resource(
+        EXPLORER_URI,
+        name="second-brain-explorer",
+        title="Second Brain Explorer",
+        description="Interactive graph and note explorer UI for Second Brain MCP",
+        mime_type="text/html;profile=mcp-app",
+        meta={"ui": {"prefersBorder": False}},
+    )
+    def read_explorer_ui() -> str:
+        return load_explorer_html()
+
+    pane_meta = {
+        "ui": {"resourceUri": EXPLORER_URI},
+        "com.google.antigravity/ui": {
+            "entrypoints": [
+                {"type": "aux_pane", "title": "Second Brain"},
+                {"type": "global", "title": "Second Brain"},
+            ]
+        },
+    }
+
+    @mcp.tool(
+        name="open_brain_ui",
+        title="Open Second Brain Explorer",
+        description="Open the interactive Second Brain graph and note explorer UI.",
+        meta=pane_meta,
+    )
+    def open_brain_ui(
+        project: str | None = None,
+        memory_id: str | None = None,
+        include_inactive: bool = False,
+    ) -> CallToolResult:
+        """Open the interactive Second Brain graph and note explorer UI."""
+        graph = index.get_graph(project=project, include_inactive=include_inactive)
+        detail = build_memory_detail(index, memory_id) if memory_id else None
+        summary_text = (
+            f"Opened Second Brain Explorer "
+            f"({graph['counts']['nodes']} notes, {graph['counts']['edges']} links)."
+        )
+        return CallToolResult(
+            content=[TextContent(type="text", text=summary_text)],
+            structured_content={
+                "graph": graph,
+                "selected_id": detail["id"] if detail else None,
+                "selected_memory": detail,
+                "project": project,
+                "include_inactive": include_inactive,
+            },
+        )
+
+    @mcp.tool(
+        name="app_get_graph",
+        description="App-only tool: fetch the Second Brain graph and optional search matches.",
+        meta={"ui": {"visibility": ["app"]}},
+    )
+    def app_get_graph(
+        project: str | None = None,
+        include_inactive: bool = False,
+        query: str | None = None,
+    ) -> dict[str, Any]:
+        """App-only tool for Explorer UI graph refresh and search."""
+        proj = (project or "").strip() or None
+        payload = index.get_graph(project=proj, include_inactive=include_inactive)
+        q = (query or "").strip()
+        if q:
+            hits = index.recall(
+                query=q,
+                project=proj,
+                include_superseded=include_inactive,
+                limit=50,
+            )
+            payload["matched_ids"] = [h.id for h in hits]
+        return payload
+
+    @mcp.tool(
+        name="app_read_memory",
+        description="App-only tool: read a non-private memory detail and 1-hop connections.",
+        meta={"ui": {"visibility": ["app"]}},
+    )
+    def app_read_memory(memory_id: str) -> dict[str, Any]:
+        """App-only tool for Explorer UI note detail inspection."""
+        detail = build_memory_detail(index, memory_id)
+        if detail is None:
+            return {"error": f"Memory not found: {memory_id}"}
+        return detail
 
     # Register bundled skills as MCP Resources (plus dynamic template for newly added skills)
     for skill in skills:

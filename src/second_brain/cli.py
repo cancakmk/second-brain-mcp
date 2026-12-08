@@ -6,6 +6,8 @@ import argparse
 import json
 import secrets
 import sys
+import threading
+import webbrowser
 from pathlib import Path
 
 import uvicorn
@@ -18,6 +20,7 @@ from .selftest import run_stdio_smoke_test
 from .server import create_asgi_app
 from .skills_loader import load_skills
 from .vault import MarkdownVault
+from .web_ui import create_ui_app
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -103,6 +106,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Actually move matching files to vault/.archive/ (without this flag, only previews)",
     )
+
+    ui_p = sub.add_parser(
+        "ui",
+        help="Launch the local browser Second Brain Explorer UI (loopback only)",
+    )
+    ui_p.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default: 127.0.0.1)")
+    ui_p.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    ui_p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
 
     args = parser.parse_args(argv)
     settings = Settings.from_env()
@@ -241,6 +252,25 @@ def main(argv: list[str] | None = None) -> int:
                 ensure_ascii=False,
             )
         )
+        return 0
+
+    if args.command == "ui":
+        host = args.host
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            print(
+                "ERROR: `brain ui` only binds to loopback addresses (127.0.0.1, localhost, ::1).",
+                file=sys.stderr,
+            )
+            return 2
+        vault = MarkdownVault(settings.vault_dir)
+        index = MemoryIndex(vault=vault, db_path=settings.db_path, min_score=settings.min_score)
+        index.sync_vault()
+        ui_app = create_ui_app(index)
+        url = f"http://{host}:{args.port}"
+        print(f"Second Brain Explorer running at {url}")
+        if not args.no_browser:
+            threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+        uvicorn.run(ui_app, host=host, port=args.port, log_level="warning")
         return 0
 
     if args.command == "serve":

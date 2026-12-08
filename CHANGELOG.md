@@ -2,6 +2,14 @@
 
 All notable changes to **Second Brain MCP** will be documented in this file.
 
+## [0.2.0] - 2026-12-09
+
+### Changed
+- **Universal Multilingual Search Engine:** Upgraded `text_utils` to `normalize_text()` with full Unicode NFKD diacritic stripping, European ligature/letter folding (`ß`, `ø`, `æ`, `œ`, `ł`, `đ`, `þ`) alongside Turkish (`İ/ı/ş/ğ/ç/ö/ü`), Unicode-aware tokenization for Cyrillic, Arabic, Greek, Hebrew, and Korean, and zero-dependency CJK (Chinese/Japanese) character segmentation. Kept `normalize_tr` as a backwards-compatible alias.
+- **Collision-Free Non-Latin Slugs:** `slugify()` now generates deterministic `memory-<hash>` slugs for non-Latin titles (e.g., Japanese, Chinese, Russian, Arabic) instead of colliding on `memory.md`.
+- **Globalized Rules, Skills & Docs:** Updated `ALWAYS_ON_RULE`, `LOCAL_SKILL_WRAPPER`, `memory-workflow`, `session-distill`, `SERVER_INSTRUCTIONS`, `selftest`, `README.md`, and architecture diagrams for global multilingual workflows.
+- **Hybrid Interactive Graph UI (`open_brain_ui` + `brain ui`):** Added a lightweight self-contained Vanilla TS + `@modelcontextprotocol/ext-apps` Explorer UI (`ui://second-brain/explorer.html` with `aux_pane` & `global` entrypoints, plus loopback `brain ui` web server) to visualize notes, `[[wikilink]]` connections, and `supersedes` chains.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

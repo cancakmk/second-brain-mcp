@@ -1,4 +1,4 @@
-from second_brain.text_utils import build_fts_query, normalize_tr, slugify
+from second_brain.text_utils import build_fts_query, normalize_text, normalize_tr, slugify, tokenize_query
 
 
 def test_normalize_tr_handles_turkish_characters():
@@ -15,3 +15,22 @@ def test_build_fts_query_drops_operators_and_punctuation():
     expr, tokens = build_fts_query("JWT OR (oturum-kapatma!) AND 'redis'")
     assert tokens == ["jwt", "oturum", "kapatma", "redis"]
     assert expr == '"jwt"* OR "oturum"* OR "kapatma"* OR "redis"*'
+
+
+def test_normalize_text_supports_european_cyrillic_arabic_and_cjk():
+    assert normalize_text("Große Straße") == "grosse strasse"
+    assert normalize_text("Café Niño Søren Æther Œuvre Łódź") == "cafe nino soren aether oeuvre lodz"
+    assert normalize_text("Авторизация") == "авторизация"
+    assert normalize_text("مصادقة") == "مصادقة"
+    assert normalize_text("인증") == "인증"
+    cjk_tokens = tokenize_query("データベース認証")
+    assert "認" in cjk_tokens and "証" in cjk_tokens
+
+
+def test_slugify_non_latin_produces_distinct_ascii_slugs():
+    s1 = slugify("データベース認証")
+    s2 = slugify("Авторизация пользователей")
+    assert s1.startswith("memory-") and len(s1) == len("memory-") + 8
+    assert s2.startswith("memory-") and len(s2) == len("memory-") + 8
+    assert s1 != s2
+    assert slugify("???") == "memory"

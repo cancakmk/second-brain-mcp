@@ -24,9 +24,9 @@ Save concise, atomic memories (**ideal 10–30 lines**; never dump raw logs, ful
 - **preference**: User workflow, language, tooling, or style preferences (`project=None`).
 - **project**: High-level project overview and key entrypoints.
 
-### Bilingual Keyword Rule (Critical)
-Because search uses Turkish-normalized BM25 without heavy embeddings, **always provide 5-8 bilingual Turkish + English `keywords`** in `remember(...)`:
-- Example: `keywords=["oturum kapatma", "logout", "jwt", "token iptal", "revocation", "redis", "session"]`
+### Multilingual Keyword Rule (Critical)
+Because search uses Unicode-normalized BM25 and CJK segmentation without heavy embeddings, **always provide 5-8 multilingual `keywords`** in `remember(...)` (English technical terms + the user's language when working in a non-English workflow):
+- Example: `keywords=["logout", "session revocation", "jwt", "redis", "auth", "token expiry"]` (plus native-language synonyms if the user writes in another language).
 
 ## 3. Updating & Archiving
 - When a new decision replaces an older one, call `supersede_memory(old_id=..., ...)` instead of creating a duplicate.

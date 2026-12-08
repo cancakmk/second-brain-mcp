@@ -18,7 +18,7 @@ When concluding a meaningful coding or debugging session:
    - Call `recall(...)` to see if an older memory already exists on this topic.
    - If an older decision changed, use `supersede_memory(old_id, ...)`.
 3. **Keep each memory atomic**:
-   - One topic per note, clear `summary` (1-2 sentences), structured `content`, `tags`, 5-8 TR+EN `keywords`, and `links` to related memory IDs if known.
+   - One topic per note, clear `summary` (1-2 sentences), structured `content`, `tags`, 5-8 multilingual `keywords` (English + the user's language if non-English), and `links` to related memory IDs if known.
 4. **Skip noise**:
    - Do not save routine file edits, temporary typos, or raw chat transcripts.
 5. **Pattern → Skill Promotion (User-Approved Only)**:

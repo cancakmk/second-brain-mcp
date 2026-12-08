@@ -1,11 +1,11 @@
 [project]
 name = "second-brain-mcp-server"
-version = "0.1.1"
+version = "0.2.0"
 description = "Cross-IDE, Markdown-first, SQLite FTS5 MCP Second Brain server"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
-keywords = ["mcp", "second-brain", "memory", "markdown", "sqlite", "fts5", "obsidian", "turkish", "sep-2640"]
+keywords = ["mcp", "second-brain", "memory", "markdown", "sqlite", "fts5", "obsidian", "multilingual", "unicode", "cjk", "sep-2640"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

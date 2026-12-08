@@ -179,3 +179,43 @@ def test_hygiene_report_and_prune_inactive(tmp_path: Path):
     # Active note is untouched and still searchable
     assert idx.read_memory(active.id) is not None
     assert idx.read_memory(old.id) is None
+
+
+def test_multilingual_recall_across_european_cyrillic_arabic_and_cjk(tmp_path: Path):
+    idx = _make_index(tmp_path)
+    idx.remember(
+        title="Große Straße Geocoding",
+        content="Normalize German eszett for street address lookups.",
+        memory_type="decision",
+        keywords=["straße", "geocoding"],
+    )
+    idx.remember(
+        title="Авторизация Redis",
+        content="Хранить сессии в Redis с TTL.",
+        memory_type="decision",
+        keywords=["авторизация", "сессия"],
+    )
+    idx.remember(
+        title="データベース認証",
+        content="Postgres接続にTLSクライアント証明書を使う。",
+        memory_type="decision",
+        keywords=["データベース", "認証", "postgres"],
+    )
+    idx.remember(
+        title="사용자 인증 정책",
+        content="Access token 만료 시간은 15분으로 제한한다.",
+        memory_type="decision",
+        keywords=["사용자", "인증", "토큰"],
+    )
+    idx.remember(
+        title="مصادقة المستخدم",
+        content="استخدام رموز JWT قصيرة العمر مع التحديث الآمن.",
+        memory_type="decision",
+        keywords=["مصادقة", "جلسة"],
+    )
+
+    assert idx.recall("Grosse Strasse")[0].title == "Große Straße Geocoding"
+    assert idx.recall("авторизация")[0].title == "Авторизация Redis"
+    assert idx.recall("認証")[0].title == "データベース認証"
+    assert idx.recall("사용자 인증")[0].title == "사용자 인증 정책"
+    assert idx.recall("مصادقة")[0].title == "مصادقة المستخدم"

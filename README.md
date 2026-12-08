@@ -5,14 +5,14 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![MCP + SEP-2640](https://img.shields.io/badge/MCP-SEP--2640-purple.svg)](https://modelcontextprotocol.io)
-[![Turkish Optimized](https://img.shields.io/badge/search-Turkish%20%2B%20English-orange.svg)](#why-second-brain-mcp)
+[![Multilingual Search](https://img.shields.io/badge/search-Multilingual%20Unicode%20%2B%20CJK-orange.svg)](#why-second-brain-mcp)
 
-A **cross-IDE, Markdown-first, zero-API-key** persistent memory server for AI coding agents — built on the **Model Context Protocol (MCP)** and **SQLite FTS5**, with **first-class Turkish + English search optimization**.
+A **cross-IDE, Markdown-first, zero-API-key** persistent memory server for AI coding agents — built on the **Model Context Protocol (MCP)** and **SQLite FTS5**, with **multilingual Unicode + CJK search optimization**.
 
 Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harness)**, **OpenCode**, and any MCP-compatible client on **Windows, macOS, and Linux**.
 
 > [!NOTE]
-> **Current Scope & Language Support:** At this stage, Second Brain MCP is designed primarily for **local personal computer use (`stdio` mode)** with zero open network ports. Its retrieval engine is **specifically optimized for Turkish** (proper `İ/ı/ş/ğ/ç/ö/ü` ASCII folding without Python's `İ` combining-dot bug, prefix matching, and bilingual Turkish↔English keyword recall) while working seamlessly for English and other Latin-script workflows. Remote HTTP mode is optional and intended only for private VPNs or TLS-protected proxies (see [Security](#security)).
+> **Current Scope & Language Support:** At this stage, Second Brain MCP is designed primarily for **local personal computer use (`stdio` mode)** with zero open network ports. Its retrieval engine supports **multilingual search out of the box** — Unicode NFKD folding for European & Turkish scripts (`İ/ı`, `ß`, `é`, `ñ`, `ø`, `ł`), full support for Cyrillic, Arabic, Greek, Hebrew, and Korean, plus built-in zero-dependency **CJK (Chinese/Japanese) segmentation** — all in ~1 ms with zero embeddings. Remote HTTP mode is optional and intended only for private VPNs or TLS-protected proxies (see [Security](#security)).
 
 ---
 
@@ -37,9 +37,9 @@ Works out of the box with **Google Antigravity**, **VS Code (1.149+ Copilot Harn
 
 ## Cross-IDE Demo
 
-1. **In Antigravity:** *"Save my preference: always keep code explanations short and in Turkish."*  
-   → Calls `remember(memory_type="preference", keywords=["kod aciklamalari", "turkce", "concise", "code explanation", ...])` and writes `vault/preferences/pref-....md`.
-2. **Later, in VS Code or OpenCode (without mentioning MCP):** *"How do I like code explanations?"* / *"Kod açıklamalarını nasıl isterim?"*  
+1. **In Antigravity:** *"Save my preference: always keep code explanations concise with TypeScript examples."*  
+   → Calls `remember(memory_type="preference", keywords=["code style", "concise", "typescript", "explanation", ...])` and writes `vault/preferences/pref-....md`.
+2. **Later, in VS Code or OpenCode (without mentioning MCP):** *"How do I like code explanations?"* (or the equivalent in any language matching your saved keywords)  
    → Automatically calls `recall(...)` → `read_memory(...)` (~1 ms) and answers from your saved preference.
 3. **When a decision changes:** *"We switched from SQLite queue to Redis Streams."*  
    → Calls `supersede_memory(old_id, ...)` so future sessions recall Redis Streams while preserving the decision history.
@@ -92,7 +92,7 @@ If you are an AI coding agent setting this up for a user, follow these steps exa
 
 - **One Memory Across All IDEs:** Switch between Antigravity, VS Code, and OpenCode without losing architectural decisions, bugfixes, patterns, or personal preferences.
 - **Markdown as Truth (Obsidian-Compatible):** Every memory is a plain `.md` file with YAML frontmatter under `vault/`. You own your data forever; `data/brain.db` is a derived index that rebuilds anytime via `brain reindex`.
-- **Fast, Local, Zero-Embedding Search:** Weighted SQLite FTS5 BM25 (`title > tags & keywords > summary > body`), Turkish character normalization (`İ/ı/ş/ğ/ç/ö/ü`), bilingual keyword matching, `[[wikilink]]` 1-hop graph expansion, project scoping, `supersedes` chains, and abstention filtering (~1 ms on 500 notes).
+- **Fast, Local, Zero-Embedding Search:** Weighted SQLite FTS5 BM25 (`title > tags & keywords > summary > body`), multilingual Unicode + CJK normalization (`İ/ı`, `ß`, `é`, `ø`, Cyrillic, Arabic, Korean, Chinese/Japanese), multilingual keyword matching, `[[wikilink]]` 1-hop graph expansion, project scoping, `supersedes` chains, and abstention filtering (~1 ms on 500 notes).
 - **Automatic IDE Behavior:** `brain connect` installs both the MCP server entry and **always-on global rules** so agents automatically recall and remember without needing `@second-brain` in every prompt.
 - **Optional Self-Hosting (Raspberry Pi / Docker):** Run locally via `stdio` with zero background daemons, or deploy remotely via Streamable HTTP + Bearer auth + Tailscale.
 
@@ -143,13 +143,29 @@ The server speaks standard **MCP (JSON-RPC 2.0)** over **`stdio`** and **`Stream
 | Tool | Purpose |
 | :--- | :--- |
 | `get_project_context` | Load active decisions, patterns, project summary, and global preferences for a project |
-| `recall` | Search memories with weighted BM25, Turkish normalization, project scope, and 1-hop links |
+| `recall` | Search memories with weighted BM25, multilingual Unicode + CJK normalization, project scope, and 1-hop links |
 | `list_memories` | Browse recent active memories filtered by project or type |
 | `read_memory` | Read the full Markdown content and metadata of a memory |
 | `remember` | Save a new `decision`, `bugfix`, `pattern`, `preference`, `project`, or `note` |
 | `update_memory` | Update an existing memory in-place (or append notes/keywords) |
 | `supersede_memory` | Replace an outdated decision with a new one while linking history |
 | `forget_memory` | Safely archive a memory (`status: archived`) without deleting the file |
+| `open_brain_ui` | Open the interactive **Second Brain Explorer** graph & note UI (MCP App `ui://`) |
+
+---
+
+## Interactive Graph UI (MCP App + `brain ui`)
+
+![Second Brain Explorer UI Demo](docs/assets/explorer-demo.gif)
+
+Explore your memories, `[[wikilink]]` connections, and `supersedes` chains visually without leaving your workflow:
+
+- **Inside MCP App-capable IDEs (e.g., Antigravity):** Open **Second Brain** from the side-pane **`+`** menu, the left sidebar, or ask your agent to call `open_brain_ui`. Includes one-click **Attach to Chat** (`updateModelContext`) and automatic dark/light theme matching.
+- **In any browser (all IDEs):** Run:
+  ```bash
+  brain ui   # opens http://127.0.0.1:8765 (loopback-only)
+  ```
+- **Zero Node.js required:** Ships as a self-contained single-file HTML bundle inside the Python package. Private notes (`visibility: private`) are strictly excluded.
 
 ---
 
@@ -167,6 +183,7 @@ Run any command with `uv run brain <command>` (or `.venv/bin/brain` / `.venv\Scr
 | `brain backup` | `--init [REMOTE_URL]`, `--no-push` | Commit and push `vault/` Markdown notes to any private Git repo |
 | `brain sync` | `--no-pull`, `--no-push` | Two-way Git sync (`commit` → `pull --rebase` → `push` → `reindex`) across multiple devices |
 | `brain prune` | `--older-than N`, `--apply` | Move old `archived`/`superseded` notes to `vault/.archive/` (dry-run by default) |
+| `brain ui` | `--host`, `--port`, `--no-browser` | Launch the local browser Second Brain Explorer UI (loopback only) |
 | `brain token` | — | Generate a secure random Bearer token for remote HTTP mode |
 
 ---

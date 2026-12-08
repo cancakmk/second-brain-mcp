@@ -21,7 +21,7 @@ from .models import (
     SearchResult,
     Visibility,
 )
-from .text_utils import build_fts_query, normalize_tr
+from .text_utils import build_fts_query, normalize_text
 from .vault import MarkdownVault
 
 
@@ -257,11 +257,11 @@ class MemoryIndex:
             """,
             (
                 rec.id,
-                normalize_tr(rec.title),
-                normalize_tr(" ".join(rec.tags)),
-                normalize_tr(" ".join(rec.keywords)),
-                normalize_tr(rec.summary),
-                normalize_tr(rec.body),
+                normalize_text(rec.title),
+                normalize_text(" ".join(rec.tags)),
+                normalize_text(" ".join(rec.keywords)),
+                normalize_text(rec.summary),
+                normalize_text(rec.body),
             ),
         )
 
@@ -523,6 +523,11 @@ class MemoryIndex:
         ).fetchall()
         return [r["other_id"] for r in rows]
 
+    def get_related_ids(self, mem_id: str) -> list[str]:
+        """Thread-safe lookup of non-private 1-hop connected memory IDs."""
+        with self._lock:
+            return self._related_ids(self._conn, mem_id)
+
     def recall(
         self,
         query: str,
@@ -532,7 +537,7 @@ class MemoryIndex:
         include_superseded: bool = False,
         limit: int = 5,
     ) -> list[SearchResult]:
-        """Weighted BM25 + Turkish normalization + project scoping + 1-hop graph recall."""
+        """Weighted BM25 + multilingual Unicode normalization + project scoping + 1-hop graph recall."""
         self.maybe_sync_vault()
         fts_expr, tokens = build_fts_query(query)
         if not fts_expr:
@@ -573,7 +578,7 @@ class MemoryIndex:
         params.append(max(limit * 5, 25))
 
         now = datetime.now(timezone.utc)
-        required_tags = {normalize_tr(t) for t in (tags or []) if t.strip()}
+        required_tags = {normalize_text(t) for t in (tags or []) if t.strip()}
         scored: list[SearchResult] = []
 
         with self._lock:
@@ -581,7 +586,7 @@ class MemoryIndex:
             for row in rows:
                 row_tags = json.loads(row["tags_json"])
                 if required_tags:
-                    norm_row_tags = {normalize_tr(t) for t in row_tags}
+                    norm_row_tags = {normalize_text(t) for t in row_tags}
                     if not required_tags.issubset(norm_row_tags):
                         continue
 
@@ -653,7 +658,7 @@ class MemoryIndex:
     ) -> MemorySummary | None:
         """Return an existing active memory if an exact normalized title match exists in the same scope."""
         self.maybe_sync_vault()
-        norm_target = normalize_tr(title)
+        norm_target = normalize_text(title)
         if not norm_target:
             return None
 
@@ -679,7 +684,7 @@ class MemoryIndex:
             ).fetchall()
 
         for row in rows:
-            if normalize_tr(row["title"]) == norm_target:
+            if normalize_text(row["title"]) == norm_target:
                 return MemorySummary(
                     id=row["id"],
                     title=row["title"],
@@ -766,4 +771,100 @@ class MemoryIndex:
             "matched": len(candidates),
             "moved": len(moved),
             "ids": [c["id"] for c in candidates],
+        }
+
+    def get_graph(
+        self,
+        project: str | None = None,
+        include_inactive: bool = False,
+        limit: int = 250,
+    ) -> dict[str, Any]:
+        """Return nodes, edges, and summary counts for the Second Brain Explorer UI."""
+        self.maybe_sync_vault()
+        capped_limit = max(1, min(limit, 500))
+
+        where_clauses = ["visibility != 'private'"]
+        params: list[object] = []
+        if not include_inactive:
+            where_clauses.append("status = 'active'")
+        if project:
+            where_clauses.append("(project = ? OR project IS NULL)")
+            params.append(project)
+
+        where_sql = " AND ".join(where_clauses)
+        params.append(capped_limit)
+
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT id, title, memory_type, project, status, summary,
+                       tags_json, updated_at, supersedes
+                FROM memories
+                WHERE {where_sql}
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+
+            node_ids = {row["id"] for row in rows}
+            edges: list[dict[str, str]] = []
+            seen_edges: set[tuple[str, str, str]] = set()
+            degree_map: dict[str, int] = {}
+
+            def _add_edge(src: str, dst: str, kind: str) -> None:
+                if src == dst or src not in node_ids or dst not in node_ids:
+                    return
+                key = (src, dst, kind)
+                if key in seen_edges:
+                    return
+                seen_edges.add(key)
+                edges.append({"source": src, "target": dst, "kind": kind})
+                degree_map[src] = degree_map.get(src, 0) + 1
+                degree_map[dst] = degree_map.get(dst, 0) + 1
+
+            if node_ids:
+                link_rows = self._conn.execute(
+                    "SELECT source_id, target_id FROM memory_links"
+                ).fetchall()
+                for lr in link_rows:
+                    _add_edge(lr["source_id"], lr["target_id"], "link")
+
+            for row in rows:
+                sup = row["supersedes"]
+                if sup:
+                    _add_edge(row["id"], sup, "supersedes")
+
+        nodes: list[dict[str, Any]] = []
+        by_type: dict[str, int] = {}
+        projects: set[str] = set()
+        for row in rows:
+            mtype = row["memory_type"]
+            by_type[mtype] = by_type.get(mtype, 0) + 1
+            if row["project"]:
+                projects.add(row["project"])
+            nodes.append(
+                {
+                    "id": row["id"],
+                    "title": row["title"],
+                    "memory_type": mtype,
+                    "project": row["project"],
+                    "status": row["status"],
+                    "summary": row["summary"],
+                    "tags": json.loads(row["tags_json"]),
+                    "updated_at": row["updated_at"],
+                    "supersedes": row["supersedes"],
+                    "degree": degree_map.get(row["id"], 0),
+                }
+            )
+
+        return {
+            "nodes": nodes,
+            "edges": edges,
+            "projects": sorted(projects),
+            "counts": {
+                "nodes": len(nodes),
+                "edges": len(edges),
+                "by_type": by_type,
+            },
         }
